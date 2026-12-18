@@ -531,6 +531,27 @@ footer p { margin: 0 0 8px; }
 .empty .eyebrow { color: var(--brass); }
 .empty .eyebrow::before { background: var(--brass); }
 .agency-field[hidden] { display: none; }
+.engine { margin: 8px 0 8px; }
+.engine .eyebrow { color: var(--navy); }
+.engine .eyebrow::before { background: var(--brass); }
+.engine-strip { margin-top: 16px; }
+.engine-lead, .engine-row figure { margin: 0; }
+.engine-lead img, .engine-row img {
+  width: 100%;
+  display: block;
+  object-fit: cover;
+}
+.engine-lead img { height: 220px; object-position: center; }
+.engine-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.engine-row img { height: 132px; }
+.banner-engine img { object-position: center; }
+.banner-ship img { object-position: 28% 22%; }
+@media (min-width: 801px) {
+  .engine-strip { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: stretch; }
+  .engine-lead img { height: 100%; min-height: 360px; }
+  .engine-row { margin-top: 0; grid-template-rows: 1fr 1fr; height: 100%; }
+  .engine-row img { height: 174px; }
+}
 table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th {

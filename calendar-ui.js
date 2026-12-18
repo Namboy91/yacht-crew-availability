@@ -43,9 +43,11 @@
     return icon(map[id] || "badge");
   }
 
-  function pageBanner(esc, kicker, title) {
-    return `<section class="page-banner">
-      <img src="assets/hero.jpg" alt="">
+  function pageBanner(esc, kicker, title, image) {
+    const src = image || "assets/hero.jpg";
+    const tune = src.indexOf("engine-ship") >= 0 ? " banner-ship" : src.indexOf("engine-") >= 0 ? " banner-engine" : "";
+    return `<section class="page-banner${tune}">
+      <img src="${esc(src)}" alt="">
       <div class="page-banner-copy">
         <p class="eyebrow">${esc(kicker)}</p>
         <h1>${esc(title)}</h1>

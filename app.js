@@ -200,7 +200,25 @@
           <h2>${ui.icon("agency")} For crew agents</h2>
           <p>Recruit the same way a captain does: open calendars, send booking requests, and post jobs for your agency.</p>
         </div>
-      </div>`;
+      </div>
+      <section class="engine">
+        <p class="eyebrow">Engineering</p>
+        <h2>Spotless machinery</h2>
+        <p>Engineering crew keep the plant gleaming through shipyard periods and short reliefs. The days they can join are the days you can book.</p>
+        <div class="engine-strip">
+          <figure class="engine-lead">
+            <img src="assets/engine-pipes.jpg" alt="Painted pipework, gauges, and polished machinery in a warm engine space">
+          </figure>
+          <div class="engine-row">
+            <figure>
+              <img src="assets/engine-brass.jpg" alt="A polished engine with brass and copper pipework">
+            </figure>
+            <figure>
+              <img src="assets/engine-board.jpg" alt="A clean switchboard with gauges and control buttons">
+            </figure>
+          </div>
+        </div>
+      </section>`;
   }
 
   function signInView() {
@@ -433,14 +451,18 @@
   function profileView(p, isMine, ctx) {
     const photo = (p.email || "").toLowerCase() === OWNER_EMAIL ? cfg.photoUrl : "";
     const context = ctx || { days: [], blocks: [], requests: [] };
-    const check =
-      isMine && p.role === "crew" && completeness
-        ? checklistSection(
-            completeness.assessCrew(p, { availableDays: context.days || [] }),
-            "Profile check",
-            "You are not available until you pick days. That line counts more than the others."
-          )
-        : "";
+    const crewReport = isMine && p.role === "crew" && completeness
+      ? completeness.assessCrew(p, { availableDays: context.days || [] })
+      : null;
+    const check = crewReport
+      ? checklistSection(
+          crewReport,
+          "Profile check",
+          crewReport.items[0] && crewReport.items[0].status === "ok"
+            ? "These open days are what captains and crew agents can request."
+            : "You are not available until you pick days. That line counts more than the others."
+        )
+      : "";
     const mode = p.role !== "crew" ? "" : isMine ? "edit" : isHirer(me) ? "request" : "read";
     const calendar = mode ? calendarBlock(p, context, mode) : "";
     const requests =
@@ -449,7 +471,7 @@
         : "";
     const chips = [...(p.roles_list || []), ...(p.areas || [])].map((x) => `<span class="chip">${esc(x)}</span>`).join("");
     return `
-      ${ui.pageBanner(esc, p.role === "crew" ? "Crew" : "Profile", p.full_name || "Profile")}
+      ${ui.pageBanner(esc, p.role === "crew" ? "Crew" : "Profile", p.full_name || "Profile", p.role === "crew" ? "assets/engine-ship.jpg" : "assets/engine-brass.jpg")}
       ${banner()}
       ${check}
       ${calendar}
@@ -537,7 +559,7 @@
   }
 
   function editView(p) {
-    const bannerHtml = ui.pageBanner(esc, "Crew", "Edit profile");
+    const bannerHtml = ui.pageBanner(esc, "Crew", "Edit profile", "assets/engine-ship.jpg");
     const windows = p.availability_windows?.length
       ? p.availability_windows
       : [{ start: "", end: "", kind: "", notes: "" }];
@@ -619,7 +641,7 @@
   function captainEditView(p) {
     const agent = p.role === "agent";
     return `
-      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", "Your details")}
+      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", "Your details", "assets/engine-brass.jpg")}
       ${banner()}
       <div class="card">
         <form id="captain-form">
@@ -666,7 +688,7 @@
           .join("")
       : ui.emptyState(esc, "No job posts yet", "Post the role, the dates, and where crew should join.", "#/jobs", "Post a job");
     return `
-      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", agent ? p.agency_name || "Your dashboard" : "Your dashboard")}
+      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", agent ? p.agency_name || "Your dashboard" : "Your dashboard", "assets/engine-board.jpg")}
       ${banner()}
       <p class="muted">Signed in as ${esc(p.email || "")}. Crew reach you by email only. Nothing is sent by phone.</p>
       ${checklistSection(profileReport, "Your profile", agent ? "Crew see your agency name and email." : "Name, position, and email are what crew see on your account.")}
@@ -684,7 +706,7 @@
   function jobEditView(job) {
     const report = completeness.assessJob(job);
     return `
-      ${ui.pageBanner(esc, "Jobs", report.title || "Edit job")}
+      ${ui.pageBanner(esc, "Jobs", report.title || "Edit job", "assets/engine-board.jpg")}
       ${banner()}
       ${checklistSection(report, report.title || "This job", "Save the form below to clear the lines that are still open.")}
       <div class="card">
@@ -700,7 +722,7 @@
 
   async function overviewHtml() {
     if (!isOwner()) {
-      return `${ui.pageBanner(esc, "Owner", "Crew check")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
+      return `${ui.pageBanner(esc, "Owner", "Crew check", "assets/engine-pipes.jpg")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
     }
     const [{ data, error }, daysRes, blocksRes, bookingsRes] = await Promise.all([
       sb.from("profiles").select("*").order("full_name"),
@@ -734,7 +756,7 @@
           })
           .join("")
       : "<p>No crew profiles yet.</p>";
-    return `${ui.pageBanner(esc, "Owner", "Crew check")}
+    return `${ui.pageBanner(esc, "Owner", "Crew check", "assets/engine-pipes.jpg")}
       ${banner()}
       <div class="card">
         <p class="muted">Incomplete profiles come first. This page reads crew profiles any signed-in person can see, plus crew agents, which only your sign-in can read. Captain accounts stay private. Nothing extra is stored, and nothing is emailed.</p>
@@ -764,7 +786,7 @@
           .join("")
       : ui.emptyState(esc, "No crew match", "Try another role, or a wider set of dates.", "#/crew", "Clear the search");
     return `
-      ${ui.pageBanner(esc, "Find crew", "Crew")}
+      ${ui.pageBanner(esc, "Find crew", "Crew", "assets/engine-ship.jpg")}
       ${banner()}
       ${session ? "" : `<div class="notice">Sign in to browse crew profiles.</div>`}
       <form id="search-form" class="card">
@@ -814,7 +836,7 @@
           .join("")
       : ui.emptyState(esc, "No job posts yet", "Captains and crew agents can publish a role, dates, and a place to join.", "#/jobs", "Post a job");
     return `
-      ${ui.pageBanner(esc, "Work", "Job posts")}
+      ${ui.pageBanner(esc, "Work", "Job posts", "assets/engine-board.jpg")}
       ${banner()}
       <div class="card">${list}</div>
       ${

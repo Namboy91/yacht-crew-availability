@@ -29,9 +29,19 @@ Signed-in crew see a checklist on My profile. Captains see one for their account
 node --test tests/completeness.test.js
 ```
 
-## Photograph
+## Photographs
 
-The homepage hero is a self-hosted copy of a photograph by [redcharlie](https://unsplash.com/photos/white-and-black-ship-on-sea-under-blue-sky-during-daytime-h2_OMqGcAHU) on Unsplash, used under the [Unsplash License](https://unsplash.com/license). It is stored at `assets/hero.jpg` and is not hotlinked.
+Every picture is stored in the repo. None are hotlinked.
+
+| File | What it shows | Source | License |
+| --- | --- | --- | --- |
+| `assets/hero.jpg` | Superyacht deck off Cannes | [redcharlie on Unsplash](https://unsplash.com/photos/white-and-black-ship-on-sea-under-blue-sky-during-daytime-h2_OMqGcAHU) | [Unsplash License](https://unsplash.com/license) |
+| `assets/engine-pipes.jpg` | Painted pipework, gauges, and polished machinery | [Magda Ehlers on Pexels](https://www.pexels.com/photo/red-and-gray-industrial-machinery-2569842/) | [Pexels License](https://www.pexels.com/license/) |
+| `assets/engine-brass.jpg` | Polished engine with brass and copper pipes | [Nicholas Derio Palacios on Pexels](https://www.pexels.com/photo/pipes-of-vintage-engine-13528013/) | [Pexels License](https://www.pexels.com/license/) |
+| `assets/engine-board.jpg` | Clean switchboard with gauges and buttons | [Hert Niks on Pexels](https://www.pexels.com/photo/a-control-panel-with-several-buttons-and-gauges-27926530/) | [Pexels License](https://www.pexels.com/license/) |
+| `assets/engine-ship.jpg` | Ship alley with valves and pipework | [ebuyıldız on Pexels](https://www.pexels.com/photo/valves-and-pipes-of-ship-17776067/) | [Pexels License](https://www.pexels.com/license/) |
+
+The same credits are in the site footer.
 
 ## Local preview
 
