@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Yacht Crew Availability</title>
+  <title>Yacht Engineer Availability</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="site">
-    <div class="wrap">
-      <a class="brand" href="#/">Yacht Crew Availability</a>
-      <div class="tagline">Relief · Rotation · Shipyard</div>
+    <div class="wrap header-bar">
+      <div class="identity">
+        <a class="brand" href="#/">Yacht Engineer Availability</a>
+        <div class="tagline">Relief · Rotation · Shipyard</div>
+      </div>
       <nav id="nav"></nav>
     </div>
   </header>
@@ -21,10 +23,17 @@
     <p class="muted">Loading…</p>
   </main>
   <footer>
-    <div class="wrap">Email contact only. No phone or messaging numbers on this site.</div>
+    <div class="wrap">
+      <p>Email contact only. No phone or messaging numbers on this site.</p>
+      <!-- Hero photograph by redcharlie, Unsplash License: https://unsplash.com/photos/white-and-black-ship-on-sea-under-blue-sky-during-daytime-h2_OMqGcAHU -->
+      <p class="credit" id="photo-credits">Photographs are credited from <code>config.js</code> when the page loads. Each one is free to use under the Unsplash License or the Pexels License.</p>
+    </div>
   </footer>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
+  <script src="completeness.js"></script>
+  <script src="availability.js"></script>
+  <script src="calendar-ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
