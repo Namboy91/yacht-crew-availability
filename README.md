@@ -15,6 +15,14 @@ In the Supabase dashboard: **Authentication → URL Configuration**
 - Site URL: `https://namboy91.github.io/yacht-crew-availability/`
 - Redirect URLs: `https://namboy91.github.io/yacht-crew-availability/` and `https://namboy91.github.io/yacht-crew-availability/**`
 
+## Profile check
+
+Signed-in crew see a checklist on My profile. Captains see one for their account and for each job post. Availability whose end date is in the past counts as missing. The site owner also has a Crew check page that scores crew profiles the sign-in can already read. The rules live in `completeness.js`.
+
+```
+node --test tests/completeness.test.js
+```
+
 ## Local preview
 
-Serve the `site` folder over HTTP (opening the file directly will not complete magic-link sign-in).
+Serve this folder over HTTP (opening the file directly will not complete magic-link sign-in).

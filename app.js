@@ -14,6 +14,9 @@
   let session = null;
   let me = null;
   let notice = null;
+  const completeness = window.YCA_COMPLETENESS;
+  const OWNER_EMAIL = "podevillet@hotmail.com";
+  const isOwner = () => (session?.user?.email || me?.email || "").toLowerCase() === OWNER_EMAIL;
 
   const $ = (html) => {
     const t = document.createElement("template");
@@ -35,6 +38,16 @@
   const go = (path) => {
     location.hash = path;
   };
+  function focusField() {
+    const id = route().params.get("focus");
+    if (!id) return;
+    const el = document.getElementById("field-" + id);
+    if (!el) return;
+    el.classList.add("field-focus");
+    el.scrollIntoView({ block: "center" });
+    const input = el.querySelector("input, textarea, select");
+    if (input && !input.readOnly && input.type !== "file") input.focus({ preventScroll: true });
+  }
   const setNotice = (msg, kind) => {
     notice = { msg, kind: kind || "" };
     render();
@@ -103,7 +116,12 @@
       ["#/jobs", "Jobs", path.startsWith("/jobs")],
     ];
     if (session) {
-      items.push(["#/profile", me?.role === "captain" ? "My jobs" : "My profile", path === "/profile" || path === "/edit"]);
+      items.push([
+        "#/profile",
+        me?.role === "captain" ? "Dashboard" : "My profile",
+        path === "/profile" || path === "/edit" || path === "/captain",
+      ]);
+      if (isOwner()) items.push(["#/overview", "Crew check", path === "/overview"]);
     } else {
       items.push(["#/signin", "Sign in", path === "/signin"]);
     }
@@ -131,9 +149,26 @@
     return `<div class="notice ${esc(notice.kind)}">${esc(notice.msg)}</div>`;
   }
 
+  function homeNudge() {
+    if (!session || !me || !completeness) return "";
+    if (me.role === "captain") {
+      const report = completeness.assessCaptainProfile(me);
+      const gap = completeness.leadGap(report);
+      const line = report.complete
+        ? "Open your dashboard to check job posts for missing dates, role, or location."
+        : `Your account is ${report.percent}% complete. ${gap ? gap.detail : ""}`;
+      return `<div class="notice"><a href="#/profile">Dashboard</a> — ${esc(line)}</div>`;
+    }
+    const report = completeness.assessCrew(me);
+    if (report.complete) return "";
+    const gap = completeness.leadGap(report);
+    return `<div class="notice"><a href="#/profile">Profile check ${report.percent}%</a> — ${esc(gap ? gap.detail : "A few things are still missing.")}</div>`;
+  }
+
   function home() {
     return `
       ${banner()}
+      ${homeNudge()}
       <section class="hero">
         <div class="copy">
           <h1>Yacht crew, ready when you are</h1>
@@ -210,9 +245,11 @@
     return list
       .map((y) => {
         const size = y.size_m ? `${y.size_m} m` : "";
+        const when = y.dates || period(y.start, y.end, y.current);
+        const blurb = y.description || (typeof y.highlights === "string" ? y.highlights : "");
         return `<article class="job">
-          <div class="job-head"><span>${esc(y.vessel || "")}</span><span>${esc(size)}</span><span>${esc(y.position || "")}</span><span>${esc(period(y.start, y.end, y.current))}</span></div>
-          ${y.description ? `<p>${esc(y.description)}</p>` : ""}
+          <div class="job-head"><span>${esc(y.vessel || "")}</span><span>${esc(size)}</span><span>${esc(y.position || "")}</span><span>${esc(when)}</span></div>
+          ${blurb ? `<p>${esc(blurb)}</p>` : ""}
         </article>`;
       })
       .join("");
@@ -228,11 +265,62 @@
       .join("")}</ul>`;
   }
 
+  function statusLabel(status) {
+    return (
+      {
+        ok: "Done",
+        weak: "Improve",
+        missing: "Missing",
+        expiring: "Expiring",
+        expired: "Expired",
+        stale: "Out of date",
+      }[status] || "Check"
+    );
+  }
+
+  function checklistSection(report, title, intro) {
+    const items = report.items
+      .map((it) => {
+        const primary = (it.id === "availability" || it.id === "dates") && it.status !== "ok" ? " primary" : "";
+        return `<a class="check-item ${esc(it.status)}${primary}" href="${esc(it.href)}">
+          <span class="check-mark" aria-hidden="true"></span>
+          <span class="check-copy"><strong>${esc(it.label)}</strong><span>${esc(it.detail)}</span></span>
+          <span class="check-state">${esc(statusLabel(it.status))}</span>
+        </a>`;
+      })
+      .join("");
+    const bits = [];
+    if (report.missingCount) bits.push(report.missingCount === 1 ? "1 missing" : `${report.missingCount} missing`);
+    if (report.weakCount) bits.push(report.weakCount === 1 ? "1 to improve" : `${report.weakCount} to improve`);
+    const summary = bits.length ? bits.join(" · ") : "Everything on this list is filled in.";
+    return `<section class="card completeness" aria-label="${esc(title)}">
+      <div class="completeness-head">
+        <h2>${esc(title)}</h2>
+        <p class="completeness-pct">${report.percent}%</p>
+      </div>
+      <div class="progress" role="progressbar" aria-valuenow="${report.percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(title)}">
+        <span style="width:${report.percent}%"></span>
+      </div>
+      <p class="muted completeness-summary">${esc(summary)}</p>
+      ${intro ? `<p class="muted">${esc(intro)}</p>` : ""}
+      <div class="check-list">${items}</div>
+    </section>`;
+  }
+
   function profileView(p, isMine) {
-    const photo = p.email === "podevillet@hotmail.com" ? cfg.photoUrl : "";
+    const photo = (p.email || "").toLowerCase() === OWNER_EMAIL ? cfg.photoUrl : "";
+    const check =
+      isMine && completeness
+        ? checklistSection(
+            completeness.assessCrew(p),
+            "Profile check",
+            "Availability counts more than the other lines. Captains search short windows such as two-week relief and shipyard periods."
+          )
+        : "";
     const chips = [...(p.roles_list || []), ...(p.areas || [])].map((x) => `<span class="chip">${esc(x)}</span>`).join("");
     return `
       ${banner()}
+      ${check}
       <div class="card">
         <div class="crew-card">
           ${photo ? `<img src="${esc(photo)}" alt="${esc(p.full_name)}">` : "<div></div>"}
@@ -259,8 +347,10 @@
         p.referees?.length
           ? `<div class="bar">References</div><div class="card">${p.referees
               .map(
-                (r) =>
-                  `<div class="ref"><strong>${esc(r.name)}</strong>${r.title ? " · " + esc(r.title) : ""}${r.vessel ? " · " + esc(r.vessel) : ""} ${r.email ? `· <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ""}</div>`
+                (r) => {
+                  const title = r.role || r.title || "";
+                  return `<div class="ref"><strong>${esc(r.name)}</strong>${title ? " · " + esc(title) : ""}${r.vessel ? " · " + esc(r.vessel) : ""} ${r.email ? `· <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ""}</div>`;
+                }
               )
               .join("")}</div>`
           : ""
@@ -278,8 +368,48 @@
     return `<label>${esc(name)} (JSON)</label><textarea name="${esc(name)}" spellcheck="false">${esc(JSON.stringify(value || [], null, 2))}</textarea>`;
   }
 
+  function jobFormFields(job) {
+    const j = job || {};
+    const size = j.yacht_size_m == null || j.yacht_size_m === "" ? "" : esc(j.yacht_size_m);
+    return `
+      <div id="field-title"><label>Title</label><input name="title" required value="${esc(j.title || "")}"></div>
+      <div class="grid-2">
+        <div id="field-yacht"><label>Yacht name</label><input name="yacht_name" value="${esc(j.yacht_name || "")}"></div>
+        <div><label>Size (metres)</label><input name="yacht_size_m" type="number" step="0.1" value="${size}"></div>
+        <div id="field-role"><label>Role needed</label><input name="role_needed" required placeholder="Chief Engineer" value="${esc(j.role_needed || "")}"></div>
+        <div id="field-location"><label>Location</label><input name="location" value="${esc(j.location || "")}" placeholder="La Ciotat, Palma, shipyard…"></div>
+      </div>
+      <div id="field-dates" class="grid-2">
+        <div><label>Start</label><input type="date" name="start_date" value="${esc(dateInput(j.start_date))}"></div>
+        <div><label>End</label><input type="date" name="end_date" value="${esc(dateInput(j.end_date))}"></div>
+      </div>
+      <label>Description</label><textarea name="description">${esc(j.description || "")}</textarea>`;
+  }
+
+  function dateInput(value) {
+    const s = String(value ?? "");
+    const match = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : "";
+  }
+
+  function jobPayload(form) {
+    const fd = new FormData(form);
+    return {
+      title: fd.get("title"),
+      yacht_name: fd.get("yacht_name") || null,
+      yacht_size_m: fd.get("yacht_size_m") ? Number(fd.get("yacht_size_m")) : null,
+      role_needed: fd.get("role_needed"),
+      location: fd.get("location") || null,
+      start_date: fd.get("start_date") || null,
+      end_date: fd.get("end_date") || null,
+      description: fd.get("description") || null,
+    };
+  }
+
   function editView(p) {
-    const windows = p.availability_windows || [];
+    const windows = p.availability_windows?.length
+      ? p.availability_windows
+      : [{ start: "", end: "", kind: "", notes: "" }];
     return `
       ${banner()}
       <div class="card">
@@ -290,10 +420,15 @@
               <label>Full name</label>
               <input name="full_name" value="${esc(p.full_name)}" required>
             </div>
-            <div>
+            <div id="field-position">
               <label>Position</label>
               <input name="position" value="${esc(p.position || "")}">
             </div>
+          </div>
+          <div id="field-email">
+            <label>Contact email</label>
+            <input value="${esc(p.email || "")}" readonly>
+            <p class="muted">This is the email you sign in with, and the only contact shown. Phone and WhatsApp are not used.</p>
           </div>
           <label>Headline</label>
           <input name="headline" value="${esc(p.headline || "")}">
@@ -305,31 +440,43 @@
           <input name="languages" value="${esc((p.languages || []).join(", "))}">
           <label>Visas (comma separated)</label>
           <input name="visas" value="${esc((p.visas || []).join(", "))}">
-          <label>Areas (comma separated)</label>
-          <input name="areas" value="${esc((p.areas || []).join(", "))}">
+          <div id="field-location">
+            <label>Home base / areas (comma separated)</label>
+            <input name="areas" value="${esc((p.areas || []).join(", "))}" placeholder="Mediterranean, Palma, Antibes">
+          </div>
           <label>Roles (comma separated)</label>
           <input name="roles_list" value="${esc((p.roles_list || []).join(", "))}">
-          <div class="bar">Availability windows</div>
-          <p class="muted">Add two-week relief, shipyard, or rotation periods. Leave empty if dates are on request.</p>
-          <div id="windows">${windows
-            .map(
-              (w, i) =>
-                `<div class="grid-2 window-row" data-i="${i}">
-                  <div><label>Start</label><input type="date" name="w_start_${i}" value="${esc(w.start || "")}"></div>
-                  <div><label>End</label><input type="date" name="w_end_${i}" value="${esc(w.end || "")}"></div>
-                  <div><label>Kind</label><input name="w_kind_${i}" value="${esc(w.kind || "")}" placeholder="2-week relief, shipyard, …"></div>
-                  <div><label>Notes</label><input name="w_notes_${i}" value="${esc(w.notes || "")}"></div>
-                </div>`
-            )
-            .join("")}</div>
-          <div class="row" style="margin:10px 0 18px"><button type="button" class="secondary" id="add-window">Add a window</button></div>
-          ${jsonArea("certificates", p.certificates)}
-          ${jsonArea("yachts_experience", p.yachts_experience)}
-          ${jsonArea("referees", p.referees)}
+          <div id="field-availability">
+            <div class="bar">Availability windows</div>
+            <p class="muted">Add two-week relief, shipyard, or rotation periods. A window whose end date has passed is treated as missing.</p>
+            <div id="windows">${windows
+              .map(
+                (w, i) =>
+                  `<div class="grid-2 window-row" data-i="${i}">
+                    <div><label>Start</label><input type="date" name="w_start_${i}" value="${esc(w.start || "")}"></div>
+                    <div><label>End</label><input type="date" name="w_end_${i}" value="${esc(w.end || "")}"></div>
+                    <div><label>Kind</label><input name="w_kind_${i}" value="${esc(w.kind || "")}" placeholder="2-week relief, shipyard, …"></div>
+                    <div><label>Notes</label><input name="w_notes_${i}" value="${esc(w.notes || "")}"></div>
+                  </div>`
+              )
+              .join("")}</div>
+            <div class="row" style="margin:10px 0 18px"><button type="button" class="secondary" id="add-window">Add a window</button></div>
+          </div>
+          <div id="field-certificates">
+            <p class="muted">Include an expiry where the certificate has one, such as 10 Feb 2031. Use an em dash when it does not expire.</p>
+            ${jsonArea("certificates", p.certificates)}
+          </div>
+          <div id="field-yachts">${jsonArea("yachts_experience", p.yachts_experience)}</div>
+          <div id="field-referees">
+            <p class="muted">Each referee needs a name and an email. Do not add phone numbers.</p>
+            ${jsonArea("referees", p.referees)}
+          </div>
           ${jsonArea("quotes", p.quotes)}
-          <div class="bar">CV</div>
-          <p class="muted">${p.cv_path ? "Current file: " + esc(p.cv_path) : "No CV uploaded yet."} PDF only, up to 10 MB, stored in your own folder.</p>
-          <input type="file" id="cv-file" accept="application/pdf">
+          <div id="field-cv">
+            <div class="bar">CV</div>
+            <p class="muted">${p.cv_path ? "A CV is already saved." : "No CV uploaded yet."} PDF only, up to 10 MB, stored in your own folder.</p>
+            <input type="file" id="cv-file" accept="application/pdf">
+          </div>
           <div class="row" style="margin-top:16px">
             <button type="submit">Save profile</button>
             <a class="btn secondary" href="#/profile">Cancel</a>
@@ -338,11 +485,110 @@
       </div>`;
   }
 
+  function captainEditView(p) {
+    return `
+      ${banner()}
+      <div class="card">
+        <h1>Edit your details</h1>
+        <form id="captain-form">
+          <div id="field-full_name">
+            <label>Full name</label>
+            <input name="full_name" value="${esc(p.full_name || "")}" required>
+          </div>
+          <div id="field-position">
+            <label>Position</label>
+            <input name="position" value="${esc(p.position || "")}" placeholder="Captain">
+          </div>
+          <div id="field-email">
+            <label>Contact email</label>
+            <input value="${esc(p.email || "")}" readonly>
+            <p class="muted">This is the email you sign in with. Phone and WhatsApp are not used.</p>
+          </div>
+          <div class="row" style="margin-top:16px">
+            <button type="submit">Save</button>
+            <a class="btn secondary" href="#/profile">Cancel</a>
+          </div>
+        </form>
+      </div>`;
+  }
+
+  function captainDashboard(p, jobs) {
+    const profileReport = completeness.assessCaptainProfile(p);
+    const reports = (jobs || []).map((job) => completeness.assessJob(job));
+    const jobHtml = reports.length
+      ? reports
+          .map(
+            (report) =>
+              `${checklistSection(report, report.title || "Job post")}
+              <p class="job-fix"><a class="btn secondary" href="${esc(report.items[0] ? report.items[0].href.split("?")[0] : "#/jobs")}">Edit this job</a></p>`
+          )
+          .join("")
+      : `<div class="card"><h2>No job posts yet</h2><p>Post the role, the dates, and where crew should join.</p><a class="btn" href="#/jobs">Post a job</a></div>`;
+    return `
+      ${banner()}
+      <h1>Your dashboard</h1>
+      <p class="muted">Signed in as ${esc(p.email || "")}. Crew reach you by email only.</p>
+      ${checklistSection(profileReport, "Your profile", "Name, position, and email are what crew see on your account.")}
+      <div class="row" style="margin-bottom:8px">
+        <a class="btn" href="#/captain">Edit profile</a>
+        <a class="btn secondary" href="#/jobs">Post a job</a>
+      </div>
+      <div class="bar">Your job posts</div>
+      <p class="muted">Dates matter most. A post whose end date has passed is treated as missing.</p>
+      ${jobHtml}`;
+  }
+
+  function jobEditView(job) {
+    const report = completeness.assessJob(job);
+    return `
+      ${banner()}
+      ${checklistSection(report, report.title || "This job", "Save the form below to clear the lines that are still open.")}
+      <div class="card">
+        <h1>Edit job</h1>
+        <form id="job-edit-form">
+          ${jobFormFields(job)}
+          <div class="row" style="margin-top:16px">
+            <button type="submit">Save job</button>
+            <a class="btn secondary" href="#/profile">Back to dashboard</a>
+          </div>
+        </form>
+      </div>`;
+  }
+
+  async function overviewHtml() {
+    if (!isOwner()) {
+      return `${banner()}<div class="card"><h1>Crew check</h1><p>This summary is only available to the site owner.</p></div>`;
+    }
+    const { data, error } = await sb.from("profiles").select("*").eq("role", "crew").order("full_name");
+    if (error) throw error;
+    const rows = completeness.assessCrewRoster(data || []);
+    const cards = rows.length
+      ? rows
+          .map((row) => {
+            const href = me && row.id === me.id ? "#/profile" : `#/crew/${esc(row.id)}`;
+            const gaps = row.gaps.length ? row.gaps.join(", ") : "Nothing missing";
+            return `<a class="roster-card" href="${href}">
+              <div class="roster-top"><strong>${esc(row.full_name)}</strong><span class="completeness-pct">${row.percent}%</span></div>
+              <p class="meta">${esc(row.position || "Position not set")}</p>
+              ${row.email ? `<p class="muted">${esc(row.email)}</p>` : ""}
+              <p>${esc(gaps)}</p>
+            </a>`;
+          })
+          .join("")
+      : "<p>No crew profiles yet.</p>";
+    return `${banner()}
+      <div class="card">
+        <h1>Crew check</h1>
+        <p class="muted">Incomplete profiles are listed first. This page only reads crew profiles your sign-in can already see. Captain accounts stay private to each captain. Nothing extra is stored.</p>
+        ${cards}
+      </div>`;
+  }
+
   function crewListView(rows, filters) {
     const cards = rows.length
       ? rows
           .map((p) => {
-            const photo = p.email === "podevillet@hotmail.com" ? cfg.photoUrl : "";
+            const photo = (p.email || "").toLowerCase() === OWNER_EMAIL ? cfg.photoUrl : "";
             const avail = p.availability_windows?.length
               ? p.availability_windows.map((w) => `${w.start || ""}–${w.end || "open"}`).join("; ")
               : "Dates on request";
@@ -385,13 +631,27 @@
   function jobsView(jobs, canPost) {
     const list = jobs.length
       ? jobs
-          .map(
-            (j) => `<article class="job">
+          .map((j) => {
+            const mine = me && j.captain_id === me.id;
+            const report = mine && completeness ? completeness.assessJob(j) : null;
+            const gaps =
+              report && !report.complete
+                ? report.items
+                    .filter((it) => it.status !== "ok")
+                    .map((it) => it.label)
+                    .join(", ")
+                : "";
+            return `<article class="job">
               <div class="job-head"><span>${esc(j.title)}</span><span>${esc(j.yacht_name || "")}${j.yacht_size_m ? " · " + esc(j.yacht_size_m) + " m" : ""}</span><span>${esc(j.role_needed || "")}</span><span>${esc(period(j.start_date, j.end_date))}</span></div>
               <p class="muted">${esc(j.location || "")}</p>
               ${j.description ? `<p>${esc(j.description)}</p>` : ""}
-            </article>`
-          )
+              ${
+                mine
+                  ? `<p class="job-fix">${gaps ? `<span class="muted">${report.percent}% · ${esc(gaps)}</span><br>` : ""}<a href="#/jobs/${esc(j.id)}/edit">Edit this job</a></p>`
+                  : ""
+              }
+            </article>`;
+          })
           .join("")
       : "<p class='muted'>No job posts yet.</p>";
     return `
@@ -402,16 +662,7 @@
         canPost
           ? `<div class="card"><h2>Post a job</h2>
             <form id="job-form">
-              <label>Title</label><input name="title" required>
-              <div class="grid-2">
-                <div><label>Yacht name</label><input name="yacht_name"></div>
-                <div><label>Size (metres)</label><input name="yacht_size_m" type="number" step="0.1"></div>
-                <div><label>Role needed</label><input name="role_needed" required placeholder="Chief Engineer"></div>
-                <div><label>Location</label><input name="location"></div>
-                <div><label>Start</label><input type="date" name="start_date"></div>
-                <div><label>End</label><input type="date" name="end_date"></div>
-              </div>
-              <label>Description</label><textarea name="description"></textarea>
+              ${jobFormFields()}
               <div class="row" style="margin-top:16px"><button type="submit">Publish job</button></div>
             </form></div>`
           : session
@@ -443,7 +694,7 @@
         return;
       }
 
-      if (!session && (path === "/profile" || path === "/edit" || path === "/choose-role")) {
+      if (!session && (path === "/profile" || path === "/edit" || path === "/captain" || path === "/overview" || path === "/choose-role")) {
         go("/signin");
         return;
       }
@@ -475,26 +726,69 @@
         return;
       }
 
+      if (path === "/captain") {
+        if (!me) {
+          go("/choose-role");
+          return;
+        }
+        if (me.role !== "captain") {
+          go("/edit");
+          return;
+        }
+        app.replaceChildren($(`${captainEditView(me)}`));
+        focusField();
+        document.getElementById("captain-form").onsubmit = async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const { error } = await sb
+            .from("profiles")
+            .update({
+              full_name: fd.get("full_name"),
+              position: fd.get("position") || null,
+            })
+            .eq("id", me.id);
+          if (error) setNotice(error.message, "error");
+          else {
+            await refreshMe();
+            notice = { msg: "Profile saved.", kind: "ok" };
+            go("/profile");
+          }
+        };
+        return;
+      }
+
+      if (path === "/overview") {
+        app.replaceChildren($(`${await overviewHtml()}`));
+        return;
+      }
+
       if (path === "/profile" || path === "/edit") {
         if (!me) {
           go("/choose-role");
           return;
         }
         if (path === "/edit") {
-          if (me.role !== "crew" && me.role !== "captain") {
-            go("/profile");
+          if (me.role === "captain") {
+            go("/captain");
             return;
           }
-          if (me.role === "captain") {
-            go("/jobs");
+          if (me.role !== "crew") {
+            go("/profile");
             return;
           }
           app.replaceChildren($(`${editView(me)}`));
           bindEdit(me);
+          focusField();
           return;
         }
         if (me.role === "captain") {
-          go("/jobs");
+          const { data, error } = await sb
+            .from("job_posts")
+            .select("*")
+            .eq("captain_id", me.id)
+            .order("created_at", { ascending: false });
+          if (error) throw error;
+          app.replaceChildren($(`${captainDashboard(me, data || [])}`));
           return;
         }
         app.replaceChildren($(`${profileView(me, true)}`));
@@ -557,6 +851,38 @@
         return;
       }
 
+      const jobEdit = path.match(/^\/jobs\/([^/]+)\/edit$/);
+      if (jobEdit) {
+        if (!session) {
+          go("/signin");
+          return;
+        }
+        if (!me || me.role !== "captain") {
+          app.replaceChildren($(`${banner()}<div class="card"><p>Only the captain who posted a job can edit it.</p></div>`));
+          return;
+        }
+        const id = decodeURIComponent(jobEdit[1]);
+        const { data, error } = await sb.from("job_posts").select("*").eq("id", id).maybeSingle();
+        if (error) throw error;
+        if (!data || data.captain_id !== me.id) {
+          app.replaceChildren($(`<div class="card"><p>That job is not yours to edit.</p></div>`));
+          return;
+        }
+        app.replaceChildren($(`${jobEditView(data)}`));
+        focusField();
+        document.getElementById("job-edit-form").onsubmit = async (e) => {
+          e.preventDefault();
+          const patch = jobPayload(e.target);
+          const { error: updateError } = await sb.from("job_posts").update(patch).eq("id", data.id);
+          if (updateError) setNotice(updateError.message, "error");
+          else {
+            notice = { msg: "Job saved.", kind: "ok" };
+            go("/profile");
+          }
+        };
+        return;
+      }
+
       if (path === "/jobs") {
         let jobs = [];
         if (session) {
@@ -568,22 +894,12 @@
           jobs = data || [];
         }
         app.replaceChildren($(`${jobsView(jobs, me?.role === "captain")}`));
+        focusField();
         const form = app.querySelector("#job-form");
         if (form) {
           form.onsubmit = async (e) => {
             e.preventDefault();
-            const fd = new FormData(form);
-            const row = {
-              captain_id: me.id,
-              title: fd.get("title"),
-              yacht_name: fd.get("yacht_name") || null,
-              yacht_size_m: fd.get("yacht_size_m") ? Number(fd.get("yacht_size_m")) : null,
-              role_needed: fd.get("role_needed"),
-              location: fd.get("location") || null,
-              start_date: fd.get("start_date") || null,
-              end_date: fd.get("end_date") || null,
-              description: fd.get("description") || null,
-            };
+            const row = Object.assign({ captain_id: me.id }, jobPayload(form));
             const { error } = await sb.from("job_posts").insert(row);
             if (error) setNotice(error.message, "error");
             else {
@@ -621,7 +937,7 @@
   }
 
   function bindEdit(p) {
-    let extra = (p.availability_windows || []).length;
+    let extra = p.availability_windows?.length ? p.availability_windows.length : 1;
     document.getElementById("add-window").onclick = () => {
       const i = extra++;
       const wrap = document.getElementById("windows");
