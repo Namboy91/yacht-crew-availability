@@ -6,6 +6,7 @@
   root.YCA_COMPLETENESS = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const EXPIRY_SOON_DAYS = 90;
+  const POSITIONS = ["Chief Engineer", "2nd Engineer", "3rd Engineer", "ETO", "Sole Engineer"];
   const MONTHS = {
     jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
     jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
@@ -98,6 +99,16 @@
       return iso(m[2], month, day);
     }
     return null;
+  }
+
+  function expiryState(raw, today) {
+    if (!filled(raw) || isNonDateNote(raw)) return "none";
+    const exp = parseCalendarDate(raw, { endOfMonth: true });
+    if (!exp) return "unreadable";
+    const days = daysFrom(today, exp);
+    if (days < 0) return "expired";
+    if (days <= EXPIRY_SOON_DAYS) return "expiring";
+    return "ok";
   }
 
   function daysFrom(today, isoDate) {
@@ -279,21 +290,23 @@
         : options && options.availableDays;
     items.push(assessAvailability(daysForProfile, today));
 
-    const position = filled(p.position);
-    const roles = textList(p.roles_list);
+    const position = String(p.position || "").trim();
+    const rank = POSITIONS.includes(position);
     items.push(
       item({
         id: "position",
-        label: "Role / position",
-        status: position ? "ok" : roles.length ? "weak" : "missing",
-        detail: position
-          ? String(p.position).trim()
-          : roles.length
-            ? "Roles are listed, but the position field is empty."
-            : "Add your position, such as Chief Engineer.",
+        label: "Rank",
+        status: rank ? "ok" : "missing",
+        detail: rank
+          ? position
+          : position
+            ? "Choose Chief Engineer, 2nd Engineer, 3rd Engineer, ETO, or Sole Engineer."
+            : "Add your rank: Chief Engineer, 2nd Engineer, 3rd Engineer, ETO, or Sole Engineer.",
         href: "#/edit?focus=position",
       })
     );
+
+    items.push(assessStatus(p, today));
 
     const where = locationValue(p);
     items.push(
@@ -318,25 +331,7 @@
 
     assessCertificates(p.certificates, today).forEach((row) => items.push(row));
 
-    const yachts = list(p.yachts_experience).filter(
-      (y) => y && typeof y === "object" && (filled(y.vessel) || filled(y.position) || filled(y.dates) || filled(y.description))
-    );
-    const namedYachts = yachts.filter((y) => filled(y.vessel));
-    items.push(
-      item({
-        id: "yachts",
-        label: "Yachts and experience",
-        status: namedYachts.length ? "ok" : yachts.length ? "weak" : "missing",
-        detail: namedYachts.length
-          ? namedYachts.length === 1
-            ? "1 yacht listed."
-            : `${namedYachts.length} yachts listed.`
-          : yachts.length
-            ? "Experience is listed without a vessel name."
-            : "Add the yachts you have worked on.",
-        href: "#/edit?focus=yachts",
-      })
-    );
+    items.push(assessExperience(p));
 
     const refs = list(p.referees).filter((r) => r && typeof r === "object" && filled(r.name));
     const refsWithEmail = refs.filter((r) => hasEmail(r.email));
@@ -384,6 +379,126 @@
     }
 
     return summarise("crew", items);
+  }
+
+  function assessStatus(profile, today) {
+    const href = "#/edit?focus=status";
+    const status = profile.work_status;
+    if (status !== "on_rotation" && status !== "between_jobs") {
+      return item({
+        id: "status",
+        label: "Status",
+        status: "missing",
+        weight: 2,
+        detail: "Say whether you are on rotation or between jobs.",
+        href,
+      });
+    }
+    if (status === "between_jobs") {
+      return item({
+        id: "status",
+        label: "Status",
+        status: "ok",
+        weight: 2,
+        detail: "Between jobs.",
+        href,
+      });
+    }
+    const pattern = filled(profile.rotation_pattern) ? String(profile.rotation_pattern).trim() : "";
+    const start = parseCalendarDate(profile.next_off_start);
+    const end = parseCalendarDate(profile.next_off_end);
+    if (!pattern || !start || !end) {
+      return item({
+        id: "status",
+        label: "Status",
+        status: "weak",
+        weight: 2,
+        detail: "On rotation. Add the pattern and the next dates you are off.",
+        href,
+      });
+    }
+    if (end < start) {
+      return item({
+        id: "status",
+        label: "Status",
+        status: "weak",
+        weight: 2,
+        detail: "The off-rotation end is before the start.",
+        href,
+      });
+    }
+    if (end < today) {
+      return item({
+        id: "status",
+        label: "Status",
+        status: "stale",
+        weight: 2,
+        detail: `Your last off-rotation ended on ${end}. Update the next dates.`,
+        href,
+      });
+    }
+    return item({
+      id: "status",
+      label: "Status",
+      status: "ok",
+      weight: 2,
+      detail: `On rotation, ${pattern}. Next off ${start} to ${end}.`,
+      href,
+    });
+  }
+
+  function experienceDetail(yacht) {
+    const metres = filled(yacht.length_m) || filled(yacht.size_m);
+    const gt = filled(yacht.gt) || filled(yacht.gross_tonnage);
+    const engines = filled(yacht.engines) || filled(yacht.engine);
+    const kw = filled(yacht.kw) || filled(yacht.power_kw);
+    const years = filled(yacht.years);
+    return { metres, gt, engines, kw, years, vessel: filled(yacht.vessel) };
+  }
+
+  function assessExperience(profile) {
+    const href = "#/edit?focus=yachts";
+    const yachts = list(profile.yachts_experience).filter((y) => y && typeof y === "object");
+    const named = yachts.filter((y) => filled(y.vessel));
+    if (!named.length) {
+      return item({
+        id: "yachts",
+        label: "Engineering experience",
+        status: "missing",
+        detail: "Add vessels with size in metres and GT, the engines, kW, and years.",
+        href,
+      });
+    }
+    const complete = named.filter((y) => {
+      const detail = experienceDetail(y);
+      return detail.metres && detail.gt && detail.engines && detail.kw && detail.years;
+    });
+    if (complete.length) {
+      return item({
+        id: "yachts",
+        label: "Engineering experience",
+        status: "ok",
+        detail:
+          complete.length === 1
+            ? "1 vessel with size, engines, kW, and years."
+            : `${complete.length} vessels with size, engines, kW, and years.`,
+        href,
+      });
+    }
+    const sample = experienceDetail(named[0]);
+    const missing = [];
+    if (!sample.metres) missing.push("metres");
+    if (!sample.gt) missing.push("GT");
+    if (!sample.engines) missing.push("engines");
+    if (!sample.kw) missing.push("kW");
+    if (!sample.years) missing.push("years");
+    return item({
+      id: "yachts",
+      label: "Engineering experience",
+      status: "weak",
+      detail: `Add ${missing.join(", ")} on at least one vessel.`,
+      href,
+    });
   }
 
   function assessCaptainProfile(profile) {
@@ -483,16 +598,18 @@
       }),
       item({
         id: "role",
-        label: "Role needed",
-        status: filled(j.role_needed) ? "ok" : "missing",
-        detail: filled(j.role_needed) ? String(j.role_needed).trim() : "Say which role you need, such as Chief Engineer.",
+        label: "Engineering rank",
+        status: POSITIONS.includes(String(j.role_needed || "").trim()) ? "ok" : "missing",
+        detail: POSITIONS.includes(String(j.role_needed || "").trim())
+          ? String(j.role_needed).trim()
+          : "Choose Chief Engineer, 2nd Engineer, 3rd Engineer, ETO, or Sole Engineer.",
         href: jobFocus(id, "role"),
       }),
       item({
         id: "location",
         label: "Location",
         status: filled(j.location) ? "ok" : "missing",
-        detail: filled(j.location) ? String(j.location).trim() : "Add where the yacht is, or where crew should join.",
+        detail: filled(j.location) ? String(j.location).trim() : "Add where the yacht is, or where the engineer should join.",
         href: jobFocus(id, "location"),
       }),
       item({
@@ -507,7 +624,7 @@
         id: "yacht",
         label: "Yacht",
         status: filled(j.yacht_name) ? "ok" : "weak",
-        detail: filled(j.yacht_name) ? String(j.yacht_name).trim() : "Add the yacht name so crew know the boat.",
+        detail: filled(j.yacht_name) ? String(j.yacht_name).trim() : "Add the yacht name so engineers know the boat.",
         href: jobFocus(id, "yacht"),
       }),
     ];
@@ -552,6 +669,7 @@
     if (!report) return null;
     return (
       report.items.find((it) => it.id === "availability" && it.status !== "ok") ||
+      report.items.find((it) => it.id === "status" && it.status !== "ok") ||
       report.items.find((it) => it.id === "dates" && it.status !== "ok") ||
       report.items.find((it) => it.status !== "ok") ||
       null
@@ -560,8 +678,10 @@
 
   return {
     EXPIRY_SOON_DAYS,
+    POSITIONS,
     todayISO,
     parseCalendarDate,
+    expiryState,
     assessCrew,
     assessCaptainProfile,
     assessAgent,

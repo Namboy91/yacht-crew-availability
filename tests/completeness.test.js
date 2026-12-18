@@ -122,22 +122,36 @@ test("referees need an email and the detail never repeats a phone number", () =>
   assert.equal(byId(ok, "referees").status, "ok");
 });
 
-test("yachts count from the stored vessel field", () => {
-  const report = c.assessCrew(
+test("engineering experience needs size, engines, power, and years", () => {
+  const namedOnly = c.assessCrew(
     { yachts_experience: [{ vessel: "M/Y Example", position: "Chief Engineer", dates: "2024 – present" }] },
     { today: TODAY }
   );
-  assert.equal(byId(report, "yachts").status, "ok");
+  assert.equal(byId(namedOnly, "yachts").status, "weak");
+  assert.match(byId(namedOnly, "yachts").detail, /GT/);
+
+  const full = c.assessCrew(
+    {
+      yachts_experience: [
+        { vessel: "M/Y Example", length_m: "52", gt: "500", engines: "MTU 16V 2000", kw: "1400", years: "3" },
+      ],
+    },
+    { today: TODAY }
+  );
+  assert.equal(byId(full, "yachts").status, "ok");
 });
 
-test("a filled crew profile with only availability missing is not complete", () => {
+test("a filled engineer profile with only availability missing is not complete", () => {
   const report = c.assessCrew(
     {
       position: "Chief Engineer",
+      work_status: "between_jobs",
       areas: ["Mediterranean"],
       cv_path: "uid/cv.pdf",
-      certificates: [{ name: "CoC", expires: "30 May 2028" }],
-      yachts_experience: [{ vessel: "M/Y Example" }],
+      certificates: [{ name: "CoC", level: "Y1", expires: "30 May 2028" }],
+      yachts_experience: [
+        { vessel: "M/Y Example", length_m: "52", gt: "500", engines: "MTU 16V 2000", kw: "1400", years: "3" },
+      ],
       referees: [{ name: "Alex", email: "alex@example.com" }],
       email: "crew@example.com",
       availability_windows: [],
@@ -145,9 +159,29 @@ test("a filled crew profile with only availability missing is not complete", () 
     { today: TODAY }
   );
   assert.equal(byId(report, "availability").status, "missing");
+  assert.equal(byId(report, "status").status, "ok");
+  assert.equal(byId(report, "position").status, "ok");
   assert.equal(report.missingCount, 1);
-  assert.equal(report.percent, 70);
+  assert.equal(report.percent, 75);
   assert.equal(report.items[0].href, "#/profile?focus=calendar");
+});
+
+test("rank must be an engineering position, and rotation dates are checked", () => {
+  const rank = c.assessCrew({ position: "Officer" }, { today: TODAY });
+  assert.equal(byId(rank, "position").status, "missing");
+
+  const rotation = c.assessCrew(
+    { work_status: "on_rotation", rotation_pattern: "2/2", next_off_start: "2026-01-01", next_off_end: "2026-03-01" },
+    { today: TODAY }
+  );
+  assert.equal(byId(rotation, "status").status, "stale");
+
+  const open = c.assessCrew(
+    { work_status: "on_rotation", rotation_pattern: "2/2", next_off_start: "2027-03-01", next_off_end: "2027-05-01" },
+    { today: TODAY }
+  );
+  assert.equal(byId(open, "status").status, "ok");
+  assert.match(byId(open, "status").detail, /2\/2/);
 });
 
 test("crew agent checklist asks for the agency name and email", () => {
@@ -209,31 +243,41 @@ test("a job that still has dates ahead can be complete aside from a missing yach
   assert.equal(report.complete, false);
 });
 
-test("owner roster lists crew only, incomplete first", () => {
-  const rows = c.assessCrewRoster(
-    [
-      {
-        id: "b",
-        role: "crew",
-        full_name: "Bea",
-        position: "Officer",
-        email: "bea@example.com",
-        areas: ["Palma"],
-        cv_path: "x",
-        certificates: [{ name: "STCW" }],
-        yachts_experience: [{ vessel: "Boat" }],
-        referees: [{ name: "Ref", email: "ref@example.com" }],
-      },
-      { id: "a", role: "crew", full_name: "Ada", email: "ada@example.com" },
-      { id: "c", role: "captain", full_name: "Cap", email: "cap@example.com" },
-      { id: "d", role: "agent", full_name: "Nora", email: "nora@example.com", agency_name: "" },
-    ],
-    { today: TODAY, daysById: { b: ["2026-12-18", "2026-12-19"] } }
+test("job posts accept only engineering ranks", () => {
+  const report = c.assessJob(
+    {
+      id: "job-3",
+      title: "Deck cover",
+      role_needed: "Stewardess",
+      location: "Palma",
+      start_date: "2027-02-01",
+      end_date: "2027-02-14",
+    },
+    { today: TODAY }
   );
+  assert.equal(byId(report, "role").status, "missing");
+  assert.match(byId(report, "role").detail, /Chief Engineer/);
+});
+test("owner roster lists engineers only, incomplete first", () => {
+  const bea = {
+    id: "b",
+    role: "crew",
+    full_name: "Bea",
+    position: "Chief Engineer",
+    work_status: "between_jobs",
+    email: "bea@example.com",
+    areas: ["Palma"],
+    cv_path: "x",
+    certificates: [{ name: "CoC", level: "Y1", expires: "30 May 2028" }],
+    yachts_experience: [
+      { vessel: "M/Y Example", length_m: "50", gt: "480", engines: "CAT C32", kw: "1200", years: "4" },
+    ],
+    referees: [{ name: "Ref", email: "ref@example.com" }],
+  };
   assert.deepEqual(
     c.assessCrewRoster(
       [
-        { id: "b", role: "crew", full_name: "Bea", position: "Officer", email: "bea@example.com", areas: ["Palma"], cv_path: "x", certificates: [{ name: "STCW" }], yachts_experience: [{ vessel: "Boat" }], referees: [{ name: "Ref", email: "ref@example.com" }] },
+        bea,
         { id: "a", role: "crew", full_name: "Ada", email: "ada@example.com" },
         { id: "c", role: "captain", full_name: "Cap", email: "cap@example.com" },
       ],
@@ -243,7 +287,7 @@ test("owner roster lists crew only, incomplete first", () => {
   );
   const directory = c.assessDirectory(
     [
-      { id: "b", role: "crew", full_name: "Bea", position: "Officer", email: "bea@example.com", areas: ["Palma"], cv_path: "x", certificates: [{ name: "STCW" }], yachts_experience: [{ vessel: "Boat" }], referees: [{ name: "Ref", email: "ref@example.com" }] },
+      bea,
       { id: "a", role: "crew", full_name: "Ada", email: "ada@example.com" },
       { id: "c", role: "captain", full_name: "Cap", email: "cap@example.com" },
       { id: "d", role: "agent", full_name: "Nora", email: "nora@example.com", agency_name: "" },

@@ -544,15 +544,40 @@ footer p { margin: 0 0 8px; }
 .engine-lead img { height: 220px; object-position: center; }
 .engine-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .engine-row img { height: 132px; }
+.school-pair { display: grid; gap: 10px; margin-top: 16px; }
+.school-pair figure, .engine-lead { margin: 0; }
+.school-pair img { width: 100%; height: 210px; object-fit: cover; display: block; }
+.school-pair figcaption, .engine figcaption {
+  margin-top: 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+.ticket-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ticket {
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--brass);
+  padding: 8px 10px;
+  min-width: 132px;
+  background: var(--ivory);
+}
+.ticket strong { display: block; color: var(--navy); font-family: var(--font-display); font-size: 1.15rem; font-weight: 500; }
+.ticket .expiry { display: block; margin-top: 4px; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ticket.expiring { border-top-color: #8a6a1f; }
+.ticket.expiring .expiry { color: #6d5314; }
+.ticket.expired { border-top-color: #8c3a3a; }
+.ticket.expired .expiry { color: #8c3a3a; }
+.ticket-edit, .yacht-edit { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
 .page-banner[data-photo="crewProfile"] img,
 .page-banner[data-photo="crewList"] img,
 .page-banner[data-photo="captainProfile"] img { object-position: center 32%; }
 .page-banner[data-photo="owner"] img { object-position: center 78%; }
 @media (min-width: 801px) {
-  .engine-strip { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: stretch; }
-  .engine-lead img { height: 100%; min-height: 360px; }
-  .engine-row { margin-top: 0; grid-template-rows: 1fr 1fr; height: 100%; }
-  .engine-row img { height: 174px; }
+  .school-pair { grid-template-columns: 1fr 1fr; }
+  .school-pair img { height: 280px; }
+  .engine-lead img { height: 320px; }
+  .engine-row img { height: 180px; }
 }
 table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }

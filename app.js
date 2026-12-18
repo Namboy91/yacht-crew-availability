@@ -21,6 +21,116 @@
   const cal = { profileId: null, year: null, month: null, anchor: null, focus: null, draft: null };
   const OWNER_EMAIL = "podevillet@hotmail.com";
   const isOwner = () => (session?.user?.email || me?.email || "").toLowerCase() === OWNER_EMAIL;
+  const RANKS = () => (completeness && completeness.POSITIONS) || [];
+
+  function rankOptions(selected, blank) {
+    const options = [`<option value="">${esc(blank || "Select a rank")}</option>`];
+    RANKS().forEach((name) => {
+      options.push(`<option value="${esc(name)}"${selected === name ? " selected" : ""}>${esc(name)}</option>`);
+    });
+    return options.join("");
+  }
+
+  function keptKeys(source, edited) {
+    const extra = {};
+    Object.keys(source || {}).forEach((key) => {
+      if (!edited.includes(key)) extra[key] = source[key];
+    });
+    return JSON.stringify(extra);
+  }
+
+  function statusFields(profile) {
+    const p = profile || {};
+    const on = p.work_status === "on_rotation";
+    return `<div id="field-status">
+      <label>Status</label>
+      <select name="work_status" id="work-status">
+        <option value="">Select</option>
+        <option value="on_rotation"${p.work_status === "on_rotation" ? " selected" : ""}>On rotation</option>
+        <option value="between_jobs"${p.work_status === "between_jobs" ? " selected" : ""}>Between jobs</option>
+      </select>
+    </div>
+    <div id="field-rotation"${on ? "" : " hidden"}>
+      <label>Rotation pattern</label>
+      <input name="rotation_pattern" value="${esc(p.rotation_pattern || "")}" placeholder="2 months on / 2 months off">
+      <div class="grid-2">
+        <div><label>Next off rotation, start</label><input type="date" name="next_off_start" value="${esc(dateInput(p.next_off_start))}"></div>
+        <div><label>Next off rotation, end</label><input type="date" name="next_off_end" value="${esc(dateInput(p.next_off_end))}"></div>
+      </div>
+    </div>`;
+  }
+
+  function statusSentence(profile) {
+    if (!profile) return "";
+    if (profile.work_status === "between_jobs") return "Between jobs";
+    if (profile.work_status === "on_rotation") {
+      const pattern = profile.rotation_pattern ? String(profile.rotation_pattern) : "pattern not set";
+      const off = profile.next_off_start && profile.next_off_end
+        ? `, next off ${profile.next_off_start} to ${profile.next_off_end}`
+        : "";
+      return `On rotation · ${pattern}${off}`;
+    }
+    return "";
+  }
+
+  function ticketBadges(list) {
+    const today = availability.todayISO(new Date());
+    const rows = (list || []).filter((cert) => cert && cert.name);
+    if (!rows.length) return "<p class='muted'>No tickets listed yet.</p>";
+    return `<div class="ticket-row">${rows
+      .map((cert) => {
+        const state = completeness.expiryState(cert.expires, today);
+        const label =
+          state === "expired" ? "Expired" : state === "expiring" ? "Expiring" : state === "ok" ? "In date" : "No expiry";
+        const level = cert.level ? ` ${cert.level}` : "";
+        const when = cert.expires && state !== "none" ? ` · ${cert.expires}` : "";
+        return `<article class="ticket ${esc(state)}"><strong>${esc(cert.name)}${esc(level)}</strong><span class="expiry">${esc(label)}${esc(when)}</span></article>`;
+      })
+      .join("")}</div>`;
+  }
+
+  function ticketEditor(certs) {
+    const rows = certs && certs.length ? certs : [{}];
+    const body = rows
+      .map((cert) => {
+        const iso = completeness.parseCalendarDate(cert.expires, { endOfMonth: true });
+        const note = cert.expires && !iso ? String(cert.expires) : "";
+        return `<div class="ticket-edit">
+          <div class="grid-2">
+            <div><label>Ticket</label><input name="cert_name" value="${esc(cert.name || "")}" placeholder="CoC, AEC, ENG1, STCW basic, STCW advanced, HV"></div>
+            <div><label>Level</label><input name="cert_level" value="${esc(cert.level || "")}" placeholder="Y1, Y2, Y3, Y4"></div>
+            <div><label>Expires</label><input type="date" name="cert_expires" value="${esc(iso || "")}"></div>
+            <div><label>Expiry note</label><input name="cert_expires_note" value="${esc(note)}" placeholder="Use only when it is not a date"></div>
+          </div>
+          <input type="hidden" name="cert_extra" value="${esc(keptKeys(cert, ["name", "level", "expires"]))}">
+        </div>`;
+      })
+      .join("");
+    return `${body}<div class="row" style="margin:8px 0 16px"><button type="button" class="secondary" id="add-ticket">Add a ticket</button></div>`;
+  }
+
+  function yachtEditor(list) {
+    const rows = list && list.length ? list : [{}];
+    const body = rows
+      .map((yacht) => {
+        const metres = yacht.length_m || yacht.size_m || "";
+        return `<div class="yacht-edit">
+          <div class="grid-2">
+            <div><label>Vessel</label><input name="yx_vessel" value="${esc(yacht.vessel || "")}"></div>
+            <div><label>Rank on board</label><input name="yx_position" value="${esc(yacht.position || "")}"></div>
+            <div><label>Length (m)</label><input name="yx_metres" inputmode="decimal" value="${esc(metres)}"></div>
+            <div><label>Gross tonnage</label><input name="yx_gt" inputmode="decimal" value="${esc(yacht.gt || yacht.gross_tonnage || "")}"></div>
+            <div><label>Engines</label><input name="yx_engines" value="${esc(yacht.engines || yacht.engine || "")}" placeholder="MTU 16V 2000, CAT, MAN"></div>
+            <div><label>kW</label><input name="yx_kw" inputmode="decimal" value="${esc(yacht.kw || yacht.power_kw || "")}"></div>
+            <div><label>Years</label><input name="yx_years" value="${esc(yacht.years || "")}"></div>
+            <div><label>Dates</label><input name="yx_dates" value="${esc(yacht.dates || "")}"></div>
+          </div>
+          <input type="hidden" name="yx_extra" value="${esc(keptKeys(yacht, ["vessel", "position", "length_m", "size_m", "gt", "gross_tonnage", "engines", "engine", "kw", "power_kw", "years", "dates"]))}">
+        </div>`;
+      })
+      .join("");
+    return `${body}<div class="row" style="margin:8px 0 16px"><button type="button" class="secondary" id="add-yacht">Add a vessel</button></div>`;
+  }
 
   const $ = (html) => {
     const t = document.createElement("template");
@@ -116,7 +226,7 @@
     const { path } = route();
     const items = [
       ["#/", "Home", path === "/"],
-      ["#/crew", "Crew", path.startsWith("/crew") && path !== "/profile"],
+      ["#/crew", "Engineers", path.startsWith("/crew") && path !== "/profile"],
       ["#/jobs", "Jobs", path.startsWith("/jobs")],
     ];
     if (session) {
@@ -125,7 +235,7 @@
         isHirer(me) ? "Dashboard" : "My profile",
         path === "/profile" || path === "/edit" || path === "/captain",
       ]);
-      if (isOwner()) items.push(["#/overview", "Crew check", path === "/overview"]);
+      if (isOwner()) items.push(["#/overview", "Engineer check", path === "/overview"]);
     } else {
       items.push(["#/signin", "Sign in", path === "/signin"]);
     }
@@ -171,19 +281,21 @@
 
   function home() {
     const hero = ui.photo("homeHero");
+    const oldSchool = ui.photo("homeBrass");
+    const modern = ui.photo("homeNew");
     const pipes = ui.photo("homePipes");
-    const brass = ui.photo("homeBrass");
     const board = ui.photo("homeBoard");
+    const tools = ui.photo("homeTools");
     return `
       <section class="hero">
         <img class="photo" src="${esc(hero.file)}" alt="${esc(hero.alt)}">
         <div class="copy">
           <p class="eyebrow">Relief · Rotation · Shipyard</p>
-          <h1>Crew, on the days they can join</h1>
-          <p>Crew mark the days they are free. Until they do, they are not available. Captains and crew agents book those days, and post the jobs they need filled.</p>
+          <h1>Engineers, on the days they can join</h1>
+          <p>This site is for yacht engineers on rotation or between jobs. Mark the days you are free. Until you do, you are not available. Captains and crew agents book those days, and post engineering positions.</p>
           <p class="muted">Sign in with your email. No passwords. Contact is by email only.</p>
           <div class="row" style="margin-top:18px">
-            ${session ? `<a class="btn" href="#/crew">Browse crew</a><a class="btn secondary" href="#/profile">Open my account</a>` : `<a class="btn" href="#/signin">Sign in with email</a><a class="btn secondary" href="#/crew">See how it works</a>`}
+            ${session ? `<a class="btn" href="#/crew">Browse engineers</a><a class="btn secondary" href="#/profile">Open my account</a>` : `<a class="btn" href="#/signin">Sign in with email</a><a class="btn secondary" href="#/crew">See how it works</a>`}
           </div>
         </div>
       </section>
@@ -191,35 +303,45 @@
       ${homeNudge()}
       <div class="grid-3">
         <div class="card">
-          <h2>${ui.icon("calendar")} For crew</h2>
-          <p>Pick the days you can join a yacht, keep certificates and a CV current, and accept or decline requests here. No phone numbers.</p>
+          <h2>${ui.icon("calendar")} For engineers</h2>
+          <p>Set your rank and whether you are on rotation or between jobs. Open the days you can join, and keep tickets and engine experience current.</p>
         </div>
         <div class="card">
           <h2>${ui.icon("ship")} For captains</h2>
-          <p>Read a crew calendar, request only the days that are open, and post a job when you need cover.</p>
+          <p>Read an engineer’s calendar, request only the days that are open, and post a Chief, 2nd, 3rd, ETO, or sole engineer role.</p>
         </div>
         <div class="card">
           <h2>${ui.icon("agency")} For crew agents</h2>
-          <p>Recruit the same way a captain does: open calendars, send booking requests, and post jobs for your agency.</p>
+          <p>Find engineers the same way a captain does: open calendars, send booking requests, and post engineering jobs for your agency.</p>
         </div>
       </div>
       <section class="engine">
         <p class="eyebrow">Engineering</p>
-        <h2>Spotless machinery</h2>
-        <p>Engineering crew keep the plant gleaming through shipyard periods and short reliefs. The days they can join are the days you can book.</p>
-        <div class="engine-strip">
-          <figure class="engine-lead">
+        <h2>Old school and new school</h2>
+        <p>Polished diesels, brass, and gauges sit beside the clean plant on a modern yacht. The days an engineer can join are the days you can book.</p>
+        <div class="school-pair">
+          <figure>
+            <img src="${esc(oldSchool.file)}" alt="${esc(oldSchool.alt)}">
+            <figcaption>Old school</figcaption>
+          </figure>
+          <figure>
+            <img src="${esc(modern.file)}" alt="${esc(modern.alt)}">
+            <figcaption>New school</figcaption>
+          </figure>
+        </div>
+        <div class="engine-row">
+          <figure>
             <img src="${esc(pipes.file)}" alt="${esc(pipes.alt)}">
           </figure>
-          <div class="engine-row">
-            <figure>
-              <img src="${esc(brass.file)}" alt="${esc(brass.alt)}">
-            </figure>
-            <figure>
-              <img src="${esc(board.file)}" alt="${esc(board.alt)}">
-            </figure>
-          </div>
+          <figure>
+            <img src="${esc(board.file)}" alt="${esc(board.alt)}">
+          </figure>
         </div>
+        <h2>Workshop and tools</h2>
+        <p>A tidy bench is part of the same job, from shipyard periods to short reliefs.</p>
+        <figure class="engine-lead">
+          <img src="${esc(tools.file)}" alt="${esc(tools.alt)}">
+        </figure>
       </section>`;
   }
 
@@ -245,11 +367,11 @@
       ${ui.pageBanner(esc, "Account", "Choose your role", "role")}
       ${banner()}
       <div class="card panel">
-        <p class="muted">Signed in as ${esc(email)}. Crew publish availability. Captains and crew agents find them and book open days.</p>
+        <p class="muted">Signed in as ${esc(email)}. Engineers publish availability. Captains and crew agents find them and book open days.</p>
         <form id="role-form">
-          <label>I am a</label>
+          <label>I am an</label>
           <select name="role" id="role-select" required>
-            <option value="crew">Crew member</option>
+            <option value="crew">Engineer</option>
             <option value="captain">Captain</option>
             <option value="agent">Crew agent</option>
           </select>
@@ -260,9 +382,11 @@
             <input name="agency_name" placeholder="Harbour Crew">
           </div>
           <div id="field-position">
-            <label>Position</label>
-            <input name="position" placeholder="Chief Engineer, Captain, recruiter…">
+            <label>Rank</label>
+            <select name="position" id="position-select">${rankOptions("", "Select a rank")}</select>
+            <input name="position_text" id="position-text" placeholder="Captain" hidden>
           </div>
+          ${statusFields()}
           <div class="row" style="margin-top:16px"><button type="submit">Create profile</button></div>
         </form>
       </div>`;
@@ -281,12 +405,18 @@
   function yachtRows(list) {
     if (!list?.length) return "<p class='muted'>No yacht experience listed yet.</p>";
     return list
-      .map((y) => {
-        const size = y.size_m ? `${y.size_m} m` : "";
-        const when = y.dates || period(y.start, y.end, y.current);
-        const blurb = y.description || (typeof y.highlights === "string" ? y.highlights : "");
+      .map((yacht) => {
+        const metres = yacht.length_m || yacht.size_m;
+        const bits = [];
+        if (metres) bits.push(`${metres} m`);
+        if (yacht.gt || yacht.gross_tonnage) bits.push(`${yacht.gt || yacht.gross_tonnage} GT`);
+        if (yacht.engines || yacht.engine) bits.push(yacht.engines || yacht.engine);
+        if (yacht.kw || yacht.power_kw) bits.push(`${yacht.kw || yacht.power_kw} kW`);
+        if (yacht.years) bits.push(`${yacht.years} years`);
+        const when = yacht.dates || period(yacht.start, yacht.end, yacht.current);
+        const blurb = yacht.description || (typeof yacht.highlights === "string" ? yacht.highlights : "");
         return `<article class="job">
-          <div class="job-head"><span>${esc(y.vessel || "")}</span><span>${esc(size)}</span><span>${esc(y.position || "")}</span><span>${esc(when)}</span></div>
+          <div class="job-head"><span>${esc(yacht.vessel || "")}</span><span>${esc(bits.join(" · "))}</span><span>${esc(yacht.position || "")}</span><span>${esc(when || "")}</span></div>
           ${blurb ? `<p>${esc(blurb)}</p>` : ""}
         </article>`;
       })
@@ -405,13 +535,13 @@
               )}</p>
               <label>Yacht name</label>
               <input name="yacht_name" required placeholder="M/Y Example">
-              <label>Position</label>
-              <input name="position" required placeholder="Chief Engineer">
+              <label>Rank</label>
+              <select name="position" required>${rankOptions("", "Select a rank")}</select>
               <label>Note</label>
               <textarea name="note" maxlength="500" placeholder="Two-week shipyard. Email only, no phone numbers."></textarea>
               <div class="row" style="margin-top:12px"><button type="submit" ${verdict && verdict.ok ? "" : "disabled"}>Send request</button></div>
             </form>`
-          : `<p class="muted">These are the days this crew member has opened. Booked days are already taken.</p>`;
+          : `<p class="muted">These are the days this engineer has opened. Booked days are already taken.</p>`;
     return `<div class="bar">${ui.icon("calendar")} Availability</div>
       <div class="card calendar-card">
         ${ui.calendarHtml(esc, availability, model)}
@@ -426,9 +556,9 @@
         mode === "incoming" ? "No requests yet" : "No booking requests yet",
         mode === "incoming"
           ? "When a captain or crew agent asks for your open days, the request appears here. Nothing is emailed."
-          : "Open a crew profile and request days they have marked available.",
+          : "Open an engineer profile and request days they have marked available.",
         mode === "incoming" ? "" : "#/crew",
-        mode === "incoming" ? "" : "Browse crew"
+        mode === "incoming" ? "" : "Browse engineers"
       );
     }
     return list
@@ -462,7 +592,7 @@
           "Profile check",
           crewReport.items[0] && crewReport.items[0].status === "ok"
             ? "These open days are what captains and crew agents can request."
-            : "You are not available until you pick days. That line counts more than the others."
+            : "You are not available until you pick days. Rank, status, tickets, and experience sit beside that."
         )
       : "";
     const mode = p.role !== "crew" ? "" : isMine ? "edit" : isHirer(me) ? "request" : "read";
@@ -473,7 +603,7 @@
         : "";
     const chips = [...(p.roles_list || []), ...(p.areas || [])].map((x) => `<span class="chip">${esc(x)}</span>`).join("");
     return `
-      ${ui.pageBanner(esc, p.role === "crew" ? "Crew" : "Profile", p.full_name || "Profile", p.role === "crew" ? "crewProfile" : "captainProfile")}
+      ${ui.pageBanner(esc, p.role === "crew" ? "Engineer" : "Profile", p.full_name || "Profile", p.role === "crew" ? "crewProfile" : "captainProfile")}
       ${banner()}
       ${check}
       ${calendar}
@@ -482,7 +612,8 @@
         <div class="crew-card">
           ${photo ? `<img src="${esc(photo)}" alt="${esc(p.full_name)}">` : "<div></div>"}
           <div>
-            <p class="meta"><strong>${esc(p.agency_name || p.position || p.role)}</strong>${p.headline ? " · " + esc(p.headline) : ""}</p>
+            <p class="meta"><strong>${esc(p.agency_name || p.position || (p.role === "crew" ? "Engineer" : p.role))}</strong>${p.headline ? " · " + esc(p.headline) : ""}</p>
+            ${statusSentence(p) ? `<p>${esc(statusSentence(p))}</p>` : ""}
             <p class="muted">${esc(p.nationality || "")}${p.languages?.length ? " · " + esc(p.languages.join(", ")) : ""}</p>
             <div class="chips">${chips}</div>
             ${p.email ? `<p style="margin-top:12px">Email: <a href="mailto:${esc(p.email)}">${esc(p.email)}</a></p>` : ""}
@@ -493,9 +624,9 @@
         ${p.summary ? `<p>${esc(p.summary)}</p>` : ""}
         ${p.visas?.length ? `<p class="meta"><strong>Visas:</strong> ${esc(p.visas.join(" · "))}</p>` : ""}
       </div>
-      <div class="bar">${ui.icon("ribbon")} Certificates</div>
-      <div class="card">${certRows(p.certificates)}</div>
-      <div class="bar">${ui.icon("ship")} Yachts and experience</div>
+      <div class="bar">${ui.icon("ribbon")} Tickets</div>
+      <div class="card">${ticketBadges(p.certificates)}${certRows(p.certificates)}</div>
+      <div class="bar">${ui.icon("ship")} Engineering experience</div>
       <div class="card">${yachtRows(p.yachts_experience)}</div>
       ${
         p.referees?.length
@@ -530,7 +661,7 @@
       <div class="grid-2">
         <div id="field-yacht"><label>Yacht name</label><input name="yacht_name" value="${esc(j.yacht_name || "")}"></div>
         <div><label>Size (metres)</label><input name="yacht_size_m" type="number" step="0.1" value="${size}"></div>
-        <div id="field-role"><label>Role needed</label><input name="role_needed" required placeholder="Chief Engineer" value="${esc(j.role_needed || "")}"></div>
+        <div id="field-role"><label>Engineering rank</label><select name="role_needed" required>${rankOptions(j.role_needed || "", "Select a rank")}</select></div>
         <div id="field-location"><label>Location</label><input name="location" value="${esc(j.location || "")}" placeholder="La Ciotat, Palma, shipyard…"></div>
       </div>
       <div id="field-dates" class="grid-2">
@@ -561,7 +692,7 @@
   }
 
   function editView(p) {
-    const bannerHtml = ui.pageBanner(esc, "Crew", "Edit profile", "profileEdit");
+    const bannerHtml = ui.pageBanner(esc, "Engineer", "Edit profile", "profileEdit");
     const windows = p.availability_windows?.length
       ? p.availability_windows
       : [{ start: "", end: "", kind: "", notes: "" }];
@@ -576,10 +707,11 @@
               <input name="full_name" value="${esc(p.full_name)}" required>
             </div>
             <div id="field-position">
-              <label>Position</label>
-              <input name="position" value="${esc(p.position || "")}">
+              <label>Rank</label>
+              <select name="position" required>${rankOptions(p.position || "", "Select a rank")}</select>
             </div>
           </div>
+          ${statusFields(p)}
           <div id="field-email">
             <label>Contact email</label>
             <input value="${esc(p.email || "")}" readonly>
@@ -599,7 +731,7 @@
             <label>Home base / areas (comma separated)</label>
             <input name="areas" value="${esc((p.areas || []).join(", "))}" placeholder="Mediterranean, Palma, Antibes">
           </div>
-          <label>Roles (comma separated)</label>
+          <label>Other notes (comma separated, optional)</label>
           <input name="roles_list" value="${esc((p.roles_list || []).join(", "))}">
           <div id="field-availability">
             <div class="bar">Older notes</div>
@@ -618,10 +750,15 @@
             <div class="row" style="margin:10px 0 18px"><button type="button" class="secondary" id="add-window">Add a window</button></div>
           </div>
           <div id="field-certificates">
-            <p class="muted">Include an expiry where the certificate has one, such as 10 Feb 2031. Use an em dash when it does not expire.</p>
-            ${jsonArea("certificates", p.certificates)}
+            <div class="bar">Tickets</div>
+            <p class="muted">CoC with a Y1–Y4 level, AEC, ENG1, STCW basic and advanced, HV, and any other ticket. Add an expiry where it has one.</p>
+            ${ticketEditor(p.certificates)}
           </div>
-          <div id="field-yachts">${jsonArea("yachts_experience", p.yachts_experience)}</div>
+          <div id="field-yachts">
+            <div class="bar">Engineering experience</div>
+            <p class="muted">For each vessel, add length in metres, gross tonnage, the engines (MTU, CAT, MAN, and the model), kW, and years.</p>
+            ${yachtEditor(p.yachts_experience)}
+          </div>
           <div id="field-referees">
             <p class="muted">Each referee needs a name and an email. Do not add phone numbers.</p>
             ${jsonArea("referees", p.referees)}
@@ -693,7 +830,7 @@
       ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", agent ? p.agency_name || "Your dashboard" : "Your dashboard", "dashboard")}
       ${banner()}
       <p class="muted">Signed in as ${esc(p.email || "")}. Crew reach you by email only. Nothing is sent by phone.</p>
-      ${checklistSection(profileReport, "Your profile", agent ? "Crew see your agency name and email." : "Name, position, and email are what crew see on your account.")}
+      ${checklistSection(profileReport, "Your profile", agent ? "Engineers see your agency name and email." : "Name and email are what engineers see on your account.")}
       <div class="bar">${ui.icon("calendar")} Booking requests</div>
       <div class="card" id="requests">${requestList(requests, "outgoing")}</div>
       <div class="row" style="margin-bottom:8px">
@@ -724,7 +861,7 @@
 
   async function overviewHtml() {
     if (!isOwner()) {
-      return `${ui.pageBanner(esc, "Owner", "Crew check", "owner")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
+      return `${ui.pageBanner(esc, "Owner", "Engineer check", "owner")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
     }
     const [{ data, error }, daysRes, blocksRes, bookingsRes] = await Promise.all([
       sb.from("profiles").select("*").order("full_name"),
@@ -748,7 +885,7 @@
           .map((row) => {
             const href = me && row.id === me.id ? "#/profile" : `#/crew/${esc(row.id)}`;
             const gaps = row.gaps.length ? row.gaps.join(", ") : "Nothing missing";
-            const roleLabel = row.role === "agent" ? "Crew agent" : "Crew";
+            const roleLabel = row.role === "agent" ? "Crew agent" : "Engineer";
             return `<a class="roster-card" href="${href}">
               <div class="roster-top"><strong>${esc(row.full_name)}</strong><span class="completeness-pct">${row.percent}%</span></div>
               <p class="meta">${esc(roleLabel)}${row.position ? " · " + esc(row.position) : ""}</p>
@@ -757,11 +894,11 @@
             </a>`;
           })
           .join("")
-      : "<p>No crew profiles yet.</p>";
-    return `${ui.pageBanner(esc, "Owner", "Crew check", "owner")}
+      : "<p>No engineer profiles yet.</p>";
+    return `${ui.pageBanner(esc, "Owner", "Engineer check", "owner")}
       ${banner()}
       <div class="card">
-        <p class="muted">Incomplete profiles come first. This page reads crew profiles any signed-in person can see, plus crew agents, which only your sign-in can read. Captain accounts stay private. Nothing extra is stored, and nothing is emailed.</p>
+        <p class="muted">Incomplete profiles come first. This page reads engineer profiles any signed-in person can see, plus crew agents, which only your sign-in can read. Captain accounts stay private. Nothing extra is stored, and nothing is emailed.</p>
         ${cards}
         <div class="bar">${ui.icon("calendar")} All bookings</div>
         <div id="owner-bookings">${requestList(bookings, "owner")}</div>
@@ -779,23 +916,23 @@
               ${photo ? `<img src="${esc(photo)}" alt="">` : "<div></div>"}
               <div>
                 <h2 style="text-transform:none;letter-spacing:0">${esc(p.full_name)}</h2>
-                <p class="meta"><strong>${esc(p.position || "")}</strong>${p.headline ? " · " + esc(p.headline) : ""}</p>
+                <p class="meta"><strong>${esc(p.position || "Engineer")}</strong>${statusSentence(p) ? " · " + esc(statusSentence(p)) : ""}${p.headline ? " · " + esc(p.headline) : ""}</p>
                 <p class="muted">${esc(avail)}</p>
                 <a class="btn" href="#/crew/${esc(p.id)}">View profile</a>
               </div>
             </div>`;
           })
           .join("")
-      : ui.emptyState(esc, "No crew match", "Try another role, or a wider set of dates.", "#/crew", "Clear the search");
+      : ui.emptyState(esc, "No engineers match", "Try another rank, or a wider set of dates.", "#/crew", "Clear the search");
     return `
-      ${ui.pageBanner(esc, "Find crew", "Crew", "crewList")}
+      ${ui.pageBanner(esc, "Find engineers", "Engineers", "crewList")}
       ${banner()}
-      ${session ? "" : `<div class="notice">Sign in to browse crew profiles.</div>`}
+      ${session ? "" : `<div class="notice">Sign in to browse engineer profiles.</div>`}
       <form id="search-form" class="card">
         <div class="grid-2">
           <div>
-            <label>Role</label>
-            <input name="role" value="${esc(filters.role || "")}" placeholder="Chief Engineer, Second Engineer, …">
+            <label>Rank</label>
+            <select name="role">${rankOptions(filters.role || "", "Any rank")}</select>
           </div>
           <div>
             <label>Start date</label>
@@ -836,7 +973,7 @@
             </article>`;
           })
           .join("")
-      : ui.emptyState(esc, "No job posts yet", "Captains and crew agents can publish a role, dates, and a place to join.", "#/jobs", "Post a job");
+      : ui.emptyState(esc, "No job posts yet", "Captains and crew agents can publish an engineering rank, dates, and a place to join.", "#/jobs", "Post a job");
     return `
       ${ui.pageBanner(esc, "Work", "Job posts", "jobs")}
       ${banner()}
@@ -890,26 +1027,57 @@
         app.replaceChildren($(`${chooseRoleView()}`));
         const roleSelect = app.querySelector("#role-select");
         const agencyField = app.querySelector("#field-agency");
+        const positionSelect = app.querySelector("#position-select");
+        const positionText = app.querySelector("#position-text");
+        const statusBlock = app.querySelector("#field-status");
+        const rotationBlock = app.querySelector("#field-rotation");
+        const workStatus = app.querySelector("#work-status");
         const syncRole = () => {
           const agent = roleSelect.value === "agent";
+          const engineer = roleSelect.value === "crew";
           agencyField.hidden = !agent;
           agencyField.querySelector("input").required = agent;
+          positionSelect.hidden = !engineer;
+          positionSelect.required = engineer;
+          positionText.hidden = engineer || agent;
+          statusBlock.hidden = !engineer;
+          workStatus.required = engineer;
+          const showRotation = engineer && workStatus.value === "on_rotation";
+          rotationBlock.hidden = !showRotation;
+          rotationBlock.querySelectorAll("input").forEach((input) => {
+            input.required = showRotation;
+          });
         };
         roleSelect.onchange = syncRole;
+        workStatus.onchange = syncRole;
+        syncRole();
         app.querySelector("#role-form").onsubmit = async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           const role = fd.get("role");
+          const engineer = role === "crew";
           const row = {
             user_id: session.user.id,
             email: session.user.email,
             role,
             full_name: fd.get("full_name"),
-            position: fd.get("position") || null,
+            position: engineer ? fd.get("position") || null : role === "captain" ? fd.get("position_text") || null : null,
             agency_name: role === "agent" ? fd.get("agency_name") || null : null,
+            work_status: engineer ? fd.get("work_status") || null : null,
+            rotation_pattern: engineer && fd.get("work_status") === "on_rotation" ? fd.get("rotation_pattern") || null : null,
+            next_off_start: engineer && fd.get("work_status") === "on_rotation" ? fd.get("next_off_start") || null : null,
+            next_off_end: engineer && fd.get("work_status") === "on_rotation" ? fd.get("next_off_end") || null : null,
           };
           if (role === "agent" && !row.agency_name) {
             setNotice("Add the agency name.", "error");
+            return;
+          }
+          if (engineer && !RANKS().includes(row.position)) {
+            setNotice("Choose an engineering rank.", "error");
+            return;
+          }
+          if (engineer && row.work_status !== "on_rotation" && row.work_status !== "between_jobs") {
+            setNotice("Say whether you are on rotation or between jobs.", "error");
             return;
           }
           const { error } = await sb.from("profiles").insert(row);
@@ -1275,7 +1443,7 @@
         else {
           cal.anchor = null;
           cal.focus = null;
-          notice = { msg: "Request sent. It stays on this page until the crew member accepts or declines. No email is sent.", kind: "ok" };
+          notice = { msg: "Request sent. It stays on this page until the engineer accepts or declines. No email is sent.", kind: "ok" };
           go("/profile");
         }
       };
@@ -1291,6 +1459,64 @@
       if (error) setNotice(error.message, "error");
       else window.open(data.signedUrl, "_blank", "noopener");
     };
+  }
+
+  function readJsonHidden(input) {
+    try {
+      return JSON.parse(input.value || "{}");
+    } catch {
+      return {};
+    }
+  }
+
+  function readTickets(form) {
+    return [...form.querySelectorAll(".ticket-edit")]
+      .map((row) => {
+        const extra = readJsonHidden(row.querySelector("[name=cert_extra]"));
+        const name = row.querySelector("[name=cert_name]").value.trim();
+        const level = row.querySelector("[name=cert_level]").value.trim();
+        const expires = row.querySelector("[name=cert_expires]").value;
+        const note = row.querySelector("[name=cert_expires_note]").value.trim();
+        if (!name && !level && !expires && !note) return null;
+        const cert = Object.assign({}, extra, { name });
+        if (level) cert.level = level;
+        else delete cert.level;
+        const expiry = expires || note;
+        if (expiry) cert.expires = expiry;
+        else delete cert.expires;
+        return cert;
+      })
+      .filter(Boolean);
+  }
+
+  function readYachts(form) {
+    return [...form.querySelectorAll(".yacht-edit")]
+      .map((row) => {
+        const extra = readJsonHidden(row.querySelector("[name=yx_extra]"));
+        const vessel = row.querySelector("[name=yx_vessel]").value.trim();
+        const position = row.querySelector("[name=yx_position]").value.trim();
+        const metres = row.querySelector("[name=yx_metres]").value.trim();
+        const gt = row.querySelector("[name=yx_gt]").value.trim();
+        const engines = row.querySelector("[name=yx_engines]").value.trim();
+        const kw = row.querySelector("[name=yx_kw]").value.trim();
+        const years = row.querySelector("[name=yx_years]").value.trim();
+        const dates = row.querySelector("[name=yx_dates]").value.trim();
+        if (!vessel && !position && !metres && !gt && !engines && !kw && !years && !dates && !Object.keys(extra).length) return null;
+        const yacht = Object.assign({}, extra);
+        if (vessel) yacht.vessel = vessel;
+        if (position) yacht.position = position;
+        if (metres) {
+          yacht.length_m = metres;
+          yacht.size_m = metres;
+        }
+        if (gt) yacht.gt = gt;
+        if (engines) yacht.engines = engines;
+        if (kw) yacht.kw = kw;
+        if (years) yacht.years = years;
+        if (dates) yacht.dates = dates;
+        return yacht;
+      })
+      .filter(Boolean);
   }
 
   function parseJsonField(form, name) {
@@ -1315,6 +1541,41 @@
         <div><label>Notes</label><input name="w_notes_${i}"></div>`;
       wrap.appendChild(div);
     };
+    const workStatus = document.getElementById("work-status");
+    const rotationBlock = document.getElementById("field-rotation");
+    const syncStatus = () => {
+      const show = workStatus && workStatus.value === "on_rotation";
+      if (rotationBlock) rotationBlock.hidden = !show;
+    };
+    if (workStatus) workStatus.onchange = syncStatus;
+    document.getElementById("add-ticket").onclick = () => {
+      const button = document.getElementById("add-ticket").parentElement;
+      const div = document.createElement("div");
+      div.className = "ticket-edit";
+      div.innerHTML = `<div class="grid-2">
+        <div><label>Ticket</label><input name="cert_name" placeholder="CoC, AEC, ENG1, STCW basic, STCW advanced, HV"></div>
+        <div><label>Level</label><input name="cert_level" placeholder="Y1, Y2, Y3, Y4"></div>
+        <div><label>Expires</label><input type="date" name="cert_expires"></div>
+        <div><label>Expiry note</label><input name="cert_expires_note" placeholder="Use only when it is not a date"></div>
+      </div><input type="hidden" name="cert_extra" value="{}">`;
+      button.before(div);
+    };
+    document.getElementById("add-yacht").onclick = () => {
+      const button = document.getElementById("add-yacht").parentElement;
+      const div = document.createElement("div");
+      div.className = "yacht-edit";
+      div.innerHTML = `<div class="grid-2">
+        <div><label>Vessel</label><input name="yx_vessel"></div>
+        <div><label>Rank on board</label><input name="yx_position"></div>
+        <div><label>Length (m)</label><input name="yx_metres" inputmode="decimal"></div>
+        <div><label>Gross tonnage</label><input name="yx_gt" inputmode="decimal"></div>
+        <div><label>Engines</label><input name="yx_engines" placeholder="MTU 16V 2000, CAT, MAN"></div>
+        <div><label>kW</label><input name="yx_kw" inputmode="decimal"></div>
+        <div><label>Years</label><input name="yx_years"></div>
+        <div><label>Dates</label><input name="yx_dates"></div>
+      </div><input type="hidden" name="yx_extra" value="{}">`;
+      button.before(div);
+    };
     document.getElementById("edit-form").onsubmit = async (e) => {
       e.preventDefault();
       const form = e.target;
@@ -1338,6 +1599,10 @@
         const patch = {
           full_name: form.full_name.value,
           position: form.position.value || null,
+          work_status: form.work_status.value || null,
+          rotation_pattern: form.work_status.value === "on_rotation" ? form.rotation_pattern.value || null : null,
+          next_off_start: form.work_status.value === "on_rotation" ? form.next_off_start.value || null : null,
+          next_off_end: form.work_status.value === "on_rotation" ? form.next_off_end.value || null : null,
           headline: form.headline.value || null,
           summary: form.summary.value || null,
           nationality: form.nationality.value || null,
@@ -1346,8 +1611,8 @@
           areas: split(form.areas.value),
           roles_list: split(form.roles_list.value),
           availability_windows: windows,
-          certificates: parseJsonField(form, "certificates"),
-          yachts_experience: parseJsonField(form, "yachts_experience"),
+          certificates: readTickets(form),
+          yachts_experience: readYachts(form),
           referees: parseJsonField(form, "referees"),
           quotes: parseJsonField(form, "quotes"),
         };
