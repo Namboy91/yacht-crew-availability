@@ -23,6 +23,10 @@ Signed-in crew see a checklist on My profile. Captains see one for their account
 node --test tests/completeness.test.js
 ```
 
+## Photograph
+
+The homepage hero is a self-hosted copy of a photograph by [redcharlie](https://unsplash.com/photos/white-and-black-ship-on-sea-under-blue-sky-during-daytime-h2_OMqGcAHU) on Unsplash, used under the [Unsplash License](https://unsplash.com/license). It is stored at `assets/hero.jpg` and is not hotlinked.
+
 ## Local preview
 
 Serve this folder over HTTP (opening the file directly will not complete magic-link sign-in).

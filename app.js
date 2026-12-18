@@ -166,11 +166,13 @@
   }
 
   function home() {
+    /* Hero photograph by redcharlie, Unsplash License:
+       https://unsplash.com/photos/white-and-black-ship-on-sea-under-blue-sky-during-daytime-h2_OMqGcAHU */
     return `
-      ${banner()}
-      ${homeNudge()}
       <section class="hero">
+        <img class="photo" src="assets/hero.jpg" alt="Superyacht deck on deep water, with the Cannes coast on the horizon">
         <div class="copy">
+          <p class="eyebrow">Relief · Rotation · Shipyard</p>
           <h1>Yacht crew, ready when you are</h1>
           <p>Captains search experienced crew by role and dates. Crew keep a live profile, availability windows, and CV in one place.</p>
           <p class="muted">Sign in with your email. No passwords. Contact is by email only.</p>
@@ -178,8 +180,9 @@
             ${session ? `<a class="btn" href="#/crew">Browse crew</a><a class="btn secondary" href="#/profile">Open my account</a>` : `<a class="btn" href="#/signin">Sign in with email</a><a class="btn secondary" href="#/crew">See how it works</a>`}
           </div>
         </div>
-        <img class="photo" src="${esc(cfg.photoUrl)}" alt="Crew at work">
       </section>
+      ${banner()}
+      ${homeNudge()}
       <div class="grid-2">
         <div class="card">
           <h2>For crew</h2>
@@ -195,7 +198,7 @@
   function signInView() {
     return `
       ${banner()}
-      <div class="card" style="max-width:480px">
+      <div class="card panel">
         <h1>Sign in</h1>
         <p class="muted">We will email you a one-time magic link. Use the same email as your profile so the two can be linked.</p>
         <form id="signin-form">
@@ -212,7 +215,7 @@
     const email = session?.user?.email || "";
     return `
       ${banner()}
-      <div class="card" style="max-width:560px">
+      <div class="card panel">
         <h1>Choose your role</h1>
         <p class="muted">Signed in as ${esc(email)}. This is a new account, so tell us whether you are crew or a captain.</p>
         <form id="role-form">
