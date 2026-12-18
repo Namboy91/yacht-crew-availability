@@ -23,37 +23,24 @@ test("empty crew profile leads with availability", () => {
   assert.equal(byId(report, "photo"), undefined);
 });
 
-test("a past end date counts as missing availability", () => {
-  const report = c.assessCrew(
-    { availability_windows: [{ start: "2026-11-01", end: "2026-12-17", kind: "shipyard" }] },
-    { today: TODAY }
-  );
+test("past days count as missing availability", () => {
+  const report = c.assessCrew({}, { today: TODAY, availableDays: ["2026-11-01", "2026-12-17"] });
   const availability = byId(report, "availability");
   assert.equal(availability.status, "stale");
   assert.match(availability.detail, /2026-12-17/);
   assert.equal(c.leadGap(report).id, "availability");
 });
 
-test("a window that ends today is still open", () => {
-  const report = c.assessCrew(
-    { availability_windows: [{ start: "2026-12-01", end: TODAY }] },
-    { today: TODAY }
-  );
-  assert.equal(byId(report, "availability").status, "ok");
-});
+test("a day that is today is still open, and old windows do not count", () => {
+  const open = c.assessCrew({}, { today: TODAY, availableDays: [TODAY] });
+  assert.equal(byId(open, "availability").status, "ok");
 
-test("an open-ended window and a notes-only window", () => {
-  const open = c.assessCrew(
+  const windowsOnly = c.assessCrew(
     { availability_windows: [{ start: "2026-01-01", end: null, kind: "rotation" }] },
     { today: TODAY }
   );
-  assert.equal(byId(open, "availability").status, "ok");
-
-  const notesOnly = c.assessCrew(
-    { availability_windows: [{ kind: "2-week relief", notes: "ask me" }] },
-    { today: TODAY }
-  );
-  assert.equal(byId(notesOnly, "availability").status, "missing");
+  assert.equal(byId(windowsOnly, "availability").status, "missing");
+  assert.match(byId(windowsOnly, "availability").detail, /pick days/i);
 });
 
 test("certificate dates written as 10 Feb 2031 are read, and non-dates are not flagged", () => {
@@ -160,7 +147,16 @@ test("a filled crew profile with only availability missing is not complete", () 
   assert.equal(byId(report, "availability").status, "missing");
   assert.equal(report.missingCount, 1);
   assert.equal(report.percent, 70);
-  assert.equal(report.items[0].href, "#/edit?focus=availability");
+  assert.equal(report.items[0].href, "#/profile?focus=calendar");
+});
+
+test("crew agent checklist asks for the agency name and email", () => {
+  const report = c.assessAgent({ full_name: "Nora", email: "nora@example.com", agency_name: "" });
+  assert.equal(byId(report, "agency").status, "missing");
+  assert.equal(byId(report, "email").status, "ok");
+  assert.equal(byId(report, "position"), undefined);
+  const done = c.assessAgent({ full_name: "Nora", email: "nora@example.com", agency_name: "Harbour Crew" });
+  assert.equal(done.complete, true);
 });
 
 test("captain profile checklist", () => {
@@ -227,15 +223,36 @@ test("owner roster lists crew only, incomplete first", () => {
         certificates: [{ name: "STCW" }],
         yachts_experience: [{ vessel: "Boat" }],
         referees: [{ name: "Ref", email: "ref@example.com" }],
-        availability_windows: [{ start: "2026-12-01", end: "2026-12-20" }],
       },
       { id: "a", role: "crew", full_name: "Ada", email: "ada@example.com" },
       { id: "c", role: "captain", full_name: "Cap", email: "cap@example.com" },
+      { id: "d", role: "agent", full_name: "Nora", email: "nora@example.com", agency_name: "" },
     ],
-    { today: TODAY }
+    { today: TODAY, daysById: { b: ["2026-12-18", "2026-12-19"] } }
   );
-  assert.deepEqual(rows.map((row) => row.full_name), ["Ada", "Bea"]);
-  assert.ok(rows[0].percent < rows[1].percent);
-  assert.ok(rows[0].gaps.includes("Availability dates"));
-  assert.deepEqual(rows[1].gaps, []);
+  assert.deepEqual(
+    c.assessCrewRoster(
+      [
+        { id: "b", role: "crew", full_name: "Bea", position: "Officer", email: "bea@example.com", areas: ["Palma"], cv_path: "x", certificates: [{ name: "STCW" }], yachts_experience: [{ vessel: "Boat" }], referees: [{ name: "Ref", email: "ref@example.com" }] },
+        { id: "a", role: "crew", full_name: "Ada", email: "ada@example.com" },
+        { id: "c", role: "captain", full_name: "Cap", email: "cap@example.com" },
+      ],
+      { today: TODAY, daysById: { b: ["2026-12-18"] } }
+    ).map((row) => row.full_name),
+    ["Ada", "Bea"]
+  );
+  const directory = c.assessDirectory(
+    [
+      { id: "b", role: "crew", full_name: "Bea", position: "Officer", email: "bea@example.com", areas: ["Palma"], cv_path: "x", certificates: [{ name: "STCW" }], yachts_experience: [{ vessel: "Boat" }], referees: [{ name: "Ref", email: "ref@example.com" }] },
+      { id: "a", role: "crew", full_name: "Ada", email: "ada@example.com" },
+      { id: "c", role: "captain", full_name: "Cap", email: "cap@example.com" },
+      { id: "d", role: "agent", full_name: "Nora", email: "nora@example.com", agency_name: "" },
+    ],
+    { today: TODAY, daysById: { b: ["2026-12-18"] } }
+  );
+  assert.deepEqual(directory.map((row) => row.full_name), ["Ada", "Nora", "Bea"]);
+  assert.equal(directory.find((row) => row.full_name === "Nora").role, "agent");
+  assert.ok(directory.find((row) => row.full_name === "Nora").gaps.includes("Agency name"));
+  assert.ok(directory.find((row) => row.full_name === "Ada").gaps.includes("Available days"));
+  assert.deepEqual(directory.find((row) => row.full_name === "Bea").gaps, []);
 });

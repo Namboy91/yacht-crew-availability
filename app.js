@@ -15,6 +15,10 @@
   let me = null;
   let notice = null;
   const completeness = window.YCA_COMPLETENESS;
+  const availability = window.YCA_AVAILABILITY;
+  const ui = window.YCA_CALENDAR_UI;
+  const isHirer = (profile) => profile && (profile.role === "captain" || profile.role === "agent");
+  const cal = { profileId: null, year: null, month: null, anchor: null, focus: null, draft: null };
   const OWNER_EMAIL = "podevillet@hotmail.com";
   const isOwner = () => (session?.user?.email || me?.email || "").toLowerCase() === OWNER_EMAIL;
 
@@ -118,7 +122,7 @@
     if (session) {
       items.push([
         "#/profile",
-        me?.role === "captain" ? "Dashboard" : "My profile",
+        isHirer(me) ? "Dashboard" : "My profile",
         path === "/profile" || path === "/edit" || path === "/captain",
       ]);
       if (isOwner()) items.push(["#/overview", "Crew check", path === "/overview"]);
@@ -151,8 +155,8 @@
 
   function homeNudge() {
     if (!session || !me || !completeness) return "";
-    if (me.role === "captain") {
-      const report = completeness.assessCaptainProfile(me);
+    if (isHirer(me)) {
+      const report = me.role === "agent" ? completeness.assessAgent(me) : completeness.assessCaptainProfile(me);
       const gap = completeness.leadGap(report);
       const line = report.complete
         ? "Open your dashboard to check job posts for missing dates, role, or location."
@@ -173,8 +177,8 @@
         <img class="photo" src="assets/hero.jpg" alt="Superyacht deck on deep water, with the Cannes coast on the horizon">
         <div class="copy">
           <p class="eyebrow">Relief · Rotation · Shipyard</p>
-          <h1>Yacht crew, ready when you are</h1>
-          <p>Captains search experienced crew by role and dates. Crew keep a live profile, availability windows, and CV in one place.</p>
+          <h1>Crew, on the days they can join</h1>
+          <p>Crew mark the days they are free. Until they do, they are not available. Captains and crew agents book those days, and post the jobs they need filled.</p>
           <p class="muted">Sign in with your email. No passwords. Contact is by email only.</p>
           <div class="row" style="margin-top:18px">
             ${session ? `<a class="btn" href="#/crew">Browse crew</a><a class="btn secondary" href="#/profile">Open my account</a>` : `<a class="btn" href="#/signin">Sign in with email</a><a class="btn secondary" href="#/crew">See how it works</a>`}
@@ -183,23 +187,27 @@
       </section>
       ${banner()}
       ${homeNudge()}
-      <div class="grid-2">
+      <div class="grid-3">
         <div class="card">
-          <h2>For crew</h2>
-          <p>Record certificates, yacht experience, two-week relief and shipyard windows, and upload a CV. Captains see your public profile once they sign in.</p>
+          <h2>${ui.icon("calendar")} For crew</h2>
+          <p>Pick the days you can join a yacht, keep certificates and a CV current, and accept or decline requests here. No phone numbers.</p>
         </div>
         <div class="card">
-          <h2>For captains</h2>
-          <p>Search by role and dates, open a crew profile, and post a job when you need cover.</p>
+          <h2>${ui.icon("ship")} For captains</h2>
+          <p>Read a crew calendar, request only the days that are open, and post a job when you need cover.</p>
+        </div>
+        <div class="card">
+          <h2>${ui.icon("agency")} For crew agents</h2>
+          <p>Recruit the same way a captain does: open calendars, send booking requests, and post jobs for your agency.</p>
         </div>
       </div>`;
   }
 
   function signInView() {
     return `
+      ${ui.pageBanner(esc, "Account", "Sign in")}
       ${banner()}
       <div class="card panel">
-        <h1>Sign in</h1>
         <p class="muted">We will email you a one-time magic link. Use the same email as your profile so the two can be linked.</p>
         <form id="signin-form">
           <label for="email">Email</label>
@@ -214,20 +222,27 @@
   function chooseRoleView() {
     const email = session?.user?.email || "";
     return `
+      ${ui.pageBanner(esc, "Account", "Choose your role")}
       ${banner()}
       <div class="card panel">
-        <h1>Choose your role</h1>
-        <p class="muted">Signed in as ${esc(email)}. This is a new account, so tell us whether you are crew or a captain.</p>
+        <p class="muted">Signed in as ${esc(email)}. Crew publish availability. Captains and crew agents find them and book open days.</p>
         <form id="role-form">
           <label>I am a</label>
-          <select name="role" required>
+          <select name="role" id="role-select" required>
             <option value="crew">Crew member</option>
             <option value="captain">Captain</option>
+            <option value="agent">Crew agent</option>
           </select>
           <label>Full name</label>
           <input name="full_name" required>
-          <label>Position</label>
-          <input name="position" placeholder="Chief Engineer, Captain, …">
+          <div id="field-agency" class="agency-field" hidden>
+            <label>Agency name</label>
+            <input name="agency_name" placeholder="Harbour Crew">
+          </div>
+          <div id="field-position">
+            <label>Position</label>
+            <input name="position" placeholder="Chief Engineer, Captain, recruiter…">
+          </div>
           <div class="row" style="margin-top:16px"><button type="submit">Create profile</button></div>
         </form>
       </div>`;
@@ -287,7 +302,7 @@
         const primary = (it.id === "availability" || it.id === "dates") && it.status !== "ok" ? " primary" : "";
         return `<a class="check-item ${esc(it.status)}${primary}" href="${esc(it.href)}">
           <span class="check-mark" aria-hidden="true"></span>
-          <span class="check-copy"><strong>${esc(it.label)}</strong><span>${esc(it.detail)}</span></span>
+          <span class="check-copy"><span class="check-label">${ui.itemIcon(it.id)}<strong>${esc(it.label)}</strong></span><span>${esc(it.detail)}</span></span>
           <span class="check-state">${esc(statusLabel(it.status))}</span>
         </a>`;
       })
@@ -310,41 +325,153 @@
     </section>`;
   }
 
-  function profileView(p, isMine) {
+  function ensureCal(profileId, savedDays) {
+    const today = availability.todayISO(new Date());
+    const cursor = today.split("-").map(Number);
+    if (cal.profileId !== profileId) {
+      cal.profileId = profileId;
+      cal.year = cursor[0];
+      cal.month = cursor[1];
+      cal.anchor = null;
+      cal.focus = null;
+      cal.draft = availability.openDays(savedDays, today).concat(
+        (savedDays || []).filter((day) => availability.parseISO(day) && day < today)
+      );
+    }
+    if (!cal.year) {
+      cal.year = cursor[0];
+      cal.month = cursor[1];
+    }
+  }
+
+  function calendarModel(savedDays, blocked) {
+    const today = availability.todayISO(new Date());
+    return {
+      year: cal.year,
+      month: cal.month,
+      today,
+      available: cal.draft || savedDays || [],
+      blocked: blocked || [],
+      anchor: cal.anchor,
+      focus: cal.focus || cal.anchor,
+    };
+  }
+
+  function calendarBlock(p, ctx, mode) {
+    const saved = ctx.days || [];
+    const blocked = ctx.blocks || [];
+    ensureCal(p.id, saved);
+    const model = calendarModel(saved, blocked);
+    const verdict = cal.anchor
+      ? availability.rangeIsBookable(cal.anchor, cal.focus || cal.anchor, model.available, blocked, model.today)
+      : null;
+    const dirty = !availability.sameDays(cal.draft || [], saved);
+    const tools =
+      mode === "edit"
+        ? `<div class="row cal-actions">
+            <button type="button" id="mark-days">Mark selected days open</button>
+            <button type="button" class="secondary" id="clear-days">Clear selected days</button>
+            <button type="button" id="save-days" ${dirty ? "" : "disabled"}>Save availability</button>
+          </div>
+          <p class="muted">Tap a start day, then an end day. Drag across the month if that is easier. Days stay closed until you save them.</p>`
+        : mode === "request"
+          ? `<form id="booking-form" class="booking-form">
+              <p class="${verdict && verdict.ok ? "muted" : "muted"}">${esc(
+                cal.anchor
+                  ? verdict.ok
+                    ? `${verdict.days.length} day${verdict.days.length === 1 ? "" : "s"} selected, ${verdict.days[0]} to ${verdict.days[verdict.days.length - 1]}.`
+                    : verdict.reason
+                  : "Tap the first open day, then the last. Only highlighted days can be requested."
+              )}</p>
+              <label>Yacht name</label>
+              <input name="yacht_name" required placeholder="M/Y Example">
+              <label>Position</label>
+              <input name="position" required placeholder="Chief Engineer">
+              <label>Note</label>
+              <textarea name="note" maxlength="500" placeholder="Two-week shipyard. Email only, no phone numbers."></textarea>
+              <div class="row" style="margin-top:12px"><button type="submit" ${verdict && verdict.ok ? "" : "disabled"}>Send request</button></div>
+            </form>`
+          : `<p class="muted">These are the days this crew member has opened. Booked days are already taken.</p>`;
+    return `<div class="bar">${ui.icon("calendar")} Availability</div>
+      <div class="card calendar-card">
+        ${ui.calendarHtml(esc, availability, model)}
+        ${tools}
+      </div>`;
+  }
+
+  function requestList(list, mode) {
+    if (!list || !list.length) {
+      return ui.emptyState(
+        esc,
+        mode === "incoming" ? "No requests yet" : "No booking requests yet",
+        mode === "incoming"
+          ? "When a captain or crew agent asks for your open days, the request appears here. Nothing is emailed."
+          : "Open a crew profile and request days they have marked available.",
+        mode === "incoming" ? "" : "#/crew",
+        mode === "incoming" ? "" : "Browse crew"
+      );
+    }
+    return list
+      .map((booking) => {
+        const who = booking.requester_name || "A captain or agent";
+        const role = booking.requester_role === "agent" ? "Crew agent" : "Captain";
+        const actions =
+          mode === "incoming" && booking.status === "pending"
+            ? `<div class="row"><button type="button" data-booking="${esc(booking.id)}" data-status="accepted">Accept</button><button type="button" class="secondary" data-booking="${esc(booking.id)}" data-status="declined">Decline</button></div>`
+            : "";
+        return `<article class="request">
+          <div class="request-top"><strong>${esc(booking.start_date)} – ${esc(booking.end_date)}</strong>${ui.badge(booking.status)}</div>
+          <p>${esc(booking.yacht_name || "Yacht not named")} · ${esc(booking.position || "Position not set")}</p>
+          <p class="muted">${esc(who)} · ${esc(role)}${booking.crew_name && mode !== "incoming" ? " · " + esc(booking.crew_name) : ""}</p>
+          ${booking.note ? `<p>${esc(booking.note)}</p>` : ""}
+          ${actions}
+        </article>`;
+      })
+      .join("");
+  }
+
+  function profileView(p, isMine, ctx) {
     const photo = (p.email || "").toLowerCase() === OWNER_EMAIL ? cfg.photoUrl : "";
+    const context = ctx || { days: [], blocks: [], requests: [] };
     const check =
-      isMine && completeness
+      isMine && p.role === "crew" && completeness
         ? checklistSection(
-            completeness.assessCrew(p),
+            completeness.assessCrew(p, { availableDays: context.days || [] }),
             "Profile check",
-            "Availability counts more than the other lines. Captains search short windows such as two-week relief and shipyard periods."
+            "You are not available until you pick days. That line counts more than the others."
           )
+        : "";
+    const mode = p.role !== "crew" ? "" : isMine ? "edit" : isHirer(me) ? "request" : "read";
+    const calendar = mode ? calendarBlock(p, context, mode) : "";
+    const requests =
+      isMine && p.role === "crew"
+        ? `<div class="bar">${ui.icon("mail")} Requests</div><div class="card" id="requests">${requestList(context.requests, "incoming")}</div>`
         : "";
     const chips = [...(p.roles_list || []), ...(p.areas || [])].map((x) => `<span class="chip">${esc(x)}</span>`).join("");
     return `
+      ${ui.pageBanner(esc, p.role === "crew" ? "Crew" : "Profile", p.full_name || "Profile")}
       ${banner()}
       ${check}
+      ${calendar}
+      ${requests}
       <div class="card">
         <div class="crew-card">
           ${photo ? `<img src="${esc(photo)}" alt="${esc(p.full_name)}">` : "<div></div>"}
           <div>
-            <h1>${esc(p.full_name)}</h1>
-            <p class="meta"><strong>${esc(p.position || p.role)}</strong>${p.headline ? " · " + esc(p.headline) : ""}</p>
+            <p class="meta"><strong>${esc(p.agency_name || p.position || p.role)}</strong>${p.headline ? " · " + esc(p.headline) : ""}</p>
             <p class="muted">${esc(p.nationality || "")}${p.languages?.length ? " · " + esc(p.languages.join(", ")) : ""}</p>
             <div class="chips">${chips}</div>
             ${p.email ? `<p style="margin-top:12px">Email: <a href="mailto:${esc(p.email)}">${esc(p.email)}</a></p>` : ""}
-            ${isMine ? `<div class="row"><a class="btn" href="#/edit">Edit profile and availability</a></div>` : ""}
+            ${isMine && p.role === "crew" ? `<div class="row"><a class="btn" href="#/edit">Edit the rest of this profile</a></div>` : ""}
             ${p.cv_path ? `<p><button type="button" id="cv-btn" class="secondary">Download CV (PDF)</button></p>` : ""}
           </div>
         </div>
         ${p.summary ? `<p>${esc(p.summary)}</p>` : ""}
         ${p.visas?.length ? `<p class="meta"><strong>Visas:</strong> ${esc(p.visas.join(" · "))}</p>` : ""}
       </div>
-      <div class="bar">Availability</div>
-      <div class="card">${windowRows(p.availability_windows)}</div>
-      <div class="bar">Certificates</div>
+      <div class="bar">${ui.icon("ribbon")} Certificates</div>
       <div class="card">${certRows(p.certificates)}</div>
-      <div class="bar">Yachts and experience</div>
+      <div class="bar">${ui.icon("ship")} Yachts and experience</div>
       <div class="card">${yachtRows(p.yachts_experience)}</div>
       ${
         p.referees?.length
@@ -410,13 +537,14 @@
   }
 
   function editView(p) {
+    const bannerHtml = ui.pageBanner(esc, "Crew", "Edit profile");
     const windows = p.availability_windows?.length
       ? p.availability_windows
       : [{ start: "", end: "", kind: "", notes: "" }];
     return `
+      ${bannerHtml}
       ${banner()}
       <div class="card">
-        <h1>Edit profile</h1>
         <form id="edit-form">
           <div class="grid-2">
             <div>
@@ -450,8 +578,8 @@
           <label>Roles (comma separated)</label>
           <input name="roles_list" value="${esc((p.roles_list || []).join(", "))}">
           <div id="field-availability">
-            <div class="bar">Availability windows</div>
-            <p class="muted">Add two-week relief, shipyard, or rotation periods. A window whose end date has passed is treated as missing.</p>
+            <div class="bar">Older notes</div>
+            <p class="muted">Open days are picked on your profile calendar. These notes are optional and do not make you available.</p>
             <div id="windows">${windows
               .map(
                 (w, i) =>
@@ -489,18 +617,27 @@
   }
 
   function captainEditView(p) {
+    const agent = p.role === "agent";
     return `
+      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", "Your details")}
       ${banner()}
       <div class="card">
-        <h1>Edit your details</h1>
         <form id="captain-form">
           <div id="field-full_name">
             <label>Full name</label>
             <input name="full_name" value="${esc(p.full_name || "")}" required>
           </div>
+          ${
+            agent
+              ? `<div id="field-agency">
+            <label>Agency name</label>
+            <input name="agency_name" value="${esc(p.agency_name || "")}" required>
+          </div>`
+              : ""
+          }
           <div id="field-position">
             <label>Position</label>
-            <input name="position" value="${esc(p.position || "")}" placeholder="Captain">
+            <input name="position" value="${esc(p.position || "")}" placeholder="${agent ? "Recruiter" : "Captain"}">
           </div>
           <div id="field-email">
             <label>Contact email</label>
@@ -515,8 +652,9 @@
       </div>`;
   }
 
-  function captainDashboard(p, jobs) {
-    const profileReport = completeness.assessCaptainProfile(p);
+  function captainDashboard(p, jobs, requests) {
+    const agent = p.role === "agent";
+    const profileReport = agent ? completeness.assessAgent(p) : completeness.assessCaptainProfile(p);
     const reports = (jobs || []).map((job) => completeness.assessJob(job));
     const jobHtml = reports.length
       ? reports
@@ -526,17 +664,19 @@
               <p class="job-fix"><a class="btn secondary" href="${esc(report.items[0] ? report.items[0].href.split("?")[0] : "#/jobs")}">Edit this job</a></p>`
           )
           .join("")
-      : `<div class="card"><h2>No job posts yet</h2><p>Post the role, the dates, and where crew should join.</p><a class="btn" href="#/jobs">Post a job</a></div>`;
+      : ui.emptyState(esc, "No job posts yet", "Post the role, the dates, and where crew should join.", "#/jobs", "Post a job");
     return `
+      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", agent ? p.agency_name || "Your dashboard" : "Your dashboard")}
       ${banner()}
-      <h1>Your dashboard</h1>
-      <p class="muted">Signed in as ${esc(p.email || "")}. Crew reach you by email only.</p>
-      ${checklistSection(profileReport, "Your profile", "Name, position, and email are what crew see on your account.")}
+      <p class="muted">Signed in as ${esc(p.email || "")}. Crew reach you by email only. Nothing is sent by phone.</p>
+      ${checklistSection(profileReport, "Your profile", agent ? "Crew see your agency name and email." : "Name, position, and email are what crew see on your account.")}
+      <div class="bar">${ui.icon("calendar")} Booking requests</div>
+      <div class="card" id="requests">${requestList(requests, "outgoing")}</div>
       <div class="row" style="margin-bottom:8px">
         <a class="btn" href="#/captain">Edit profile</a>
         <a class="btn secondary" href="#/jobs">Post a job</a>
       </div>
-      <div class="bar">Your job posts</div>
+      <div class="bar">${ui.icon("file")} Your job posts</div>
       <p class="muted">Dates matter most. A post whose end date has passed is treated as missing.</p>
       ${jobHtml}`;
   }
@@ -544,10 +684,10 @@
   function jobEditView(job) {
     const report = completeness.assessJob(job);
     return `
+      ${ui.pageBanner(esc, "Jobs", report.title || "Edit job")}
       ${banner()}
       ${checklistSection(report, report.title || "This job", "Save the form below to clear the lines that are still open.")}
       <div class="card">
-        <h1>Edit job</h1>
         <form id="job-edit-form">
           ${jobFormFields(job)}
           <div class="row" style="margin-top:16px">
@@ -560,30 +700,47 @@
 
   async function overviewHtml() {
     if (!isOwner()) {
-      return `${banner()}<div class="card"><h1>Crew check</h1><p>This summary is only available to the site owner.</p></div>`;
+      return `${ui.pageBanner(esc, "Owner", "Crew check")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
     }
-    const { data, error } = await sb.from("profiles").select("*").eq("role", "crew").order("full_name");
+    const [{ data, error }, daysRes, blocksRes, bookingsRes] = await Promise.all([
+      sb.from("profiles").select("*").order("full_name"),
+      sb.from("crew_availability").select("profile_id, day"),
+      sb.from("booking_blocks").select("crew_profile_id, start_date, end_date"),
+      sb.from("bookings").select("*").order("created_at", { ascending: false }),
+    ]);
     if (error) throw error;
-    const rows = completeness.assessCrewRoster(data || []);
+    if (daysRes.error) throw daysRes.error;
+    if (bookingsRes.error) throw bookingsRes.error;
+    if (blocksRes.error) throw blocksRes.error;
+    const daysById = {};
+    (daysRes.data || []).forEach((row) => {
+      daysById[row.profile_id] = daysById[row.profile_id] || [];
+      daysById[row.profile_id].push(row.day);
+    });
+    const rows = completeness.assessDirectory(data || [], { daysById });
+    const bookings = bookingsRes.data || [];
     const cards = rows.length
       ? rows
           .map((row) => {
             const href = me && row.id === me.id ? "#/profile" : `#/crew/${esc(row.id)}`;
             const gaps = row.gaps.length ? row.gaps.join(", ") : "Nothing missing";
+            const roleLabel = row.role === "agent" ? "Crew agent" : "Crew";
             return `<a class="roster-card" href="${href}">
               <div class="roster-top"><strong>${esc(row.full_name)}</strong><span class="completeness-pct">${row.percent}%</span></div>
-              <p class="meta">${esc(row.position || "Position not set")}</p>
+              <p class="meta">${esc(roleLabel)}${row.position ? " · " + esc(row.position) : ""}</p>
               ${row.email ? `<p class="muted">${esc(row.email)}</p>` : ""}
               <p>${esc(gaps)}</p>
             </a>`;
           })
           .join("")
       : "<p>No crew profiles yet.</p>";
-    return `${banner()}
+    return `${ui.pageBanner(esc, "Owner", "Crew check")}
+      ${banner()}
       <div class="card">
-        <h1>Crew check</h1>
-        <p class="muted">Incomplete profiles are listed first. This page only reads crew profiles your sign-in can already see. Captain accounts stay private to each captain. Nothing extra is stored.</p>
+        <p class="muted">Incomplete profiles come first. This page reads crew profiles any signed-in person can see, plus crew agents, which only your sign-in can read. Captain accounts stay private. Nothing extra is stored, and nothing is emailed.</p>
         ${cards}
+        <div class="bar">${ui.icon("calendar")} All bookings</div>
+        <div id="owner-bookings">${requestList(bookings, "owner")}</div>
       </div>`;
   }
 
@@ -592,9 +749,8 @@
       ? rows
           .map((p) => {
             const photo = (p.email || "").toLowerCase() === OWNER_EMAIL ? cfg.photoUrl : "";
-            const avail = p.availability_windows?.length
-              ? p.availability_windows.map((w) => `${w.start || ""}–${w.end || "open"}`).join("; ")
-              : "Dates on request";
+            const open = (p.open_days || []).length;
+            const avail = open ? (open === 1 ? "1 day open" : `${open} days open`) : "No days open";
             return `<div class="card crew-card">
               ${photo ? `<img src="${esc(photo)}" alt="">` : "<div></div>"}
               <div>
@@ -606,10 +762,10 @@
             </div>`;
           })
           .join("")
-      : `<div class="card"><p>No crew match those filters yet.</p></div>`;
+      : ui.emptyState(esc, "No crew match", "Try another role, or a wider set of dates.", "#/crew", "Clear the search");
     return `
+      ${ui.pageBanner(esc, "Find crew", "Crew")}
       ${banner()}
-      <h1>Crew</h1>
       ${session ? "" : `<div class="notice">Sign in to browse crew profiles.</div>`}
       <form id="search-form" class="card">
         <div class="grid-2">
@@ -656,10 +812,10 @@
             </article>`;
           })
           .join("")
-      : "<p class='muted'>No job posts yet.</p>";
+      : ui.emptyState(esc, "No job posts yet", "Captains and crew agents can publish a role, dates, and a place to join.", "#/jobs", "Post a job");
     return `
+      ${ui.pageBanner(esc, "Work", "Job posts")}
       ${banner()}
-      <h1>Job posts</h1>
       <div class="card">${list}</div>
       ${
         canPost
@@ -669,8 +825,8 @@
               <div class="row" style="margin-top:16px"><button type="submit">Publish job</button></div>
             </form></div>`
           : session
-            ? `<p class="muted">Only captains can post jobs. Crew can still browse openings.</p>`
-            : `<div class="notice">Sign in as a captain to post a job.</div>`
+            ? `<p class="muted">Crew can browse openings. Captains and crew agents can post them.</p>`
+            : `<div class="notice">Sign in as a captain or crew agent to post a job.</div>`
       }`;
   }
 
@@ -708,16 +864,30 @@
           return;
         }
         app.replaceChildren($(`${chooseRoleView()}`));
+        const roleSelect = app.querySelector("#role-select");
+        const agencyField = app.querySelector("#field-agency");
+        const syncRole = () => {
+          const agent = roleSelect.value === "agent";
+          agencyField.hidden = !agent;
+          agencyField.querySelector("input").required = agent;
+        };
+        roleSelect.onchange = syncRole;
         app.querySelector("#role-form").onsubmit = async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
+          const role = fd.get("role");
           const row = {
             user_id: session.user.id,
             email: session.user.email,
-            role: fd.get("role"),
+            role,
             full_name: fd.get("full_name"),
             position: fd.get("position") || null,
+            agency_name: role === "agent" ? fd.get("agency_name") || null : null,
           };
+          if (role === "agent" && !row.agency_name) {
+            setNotice("Add the agency name.", "error");
+            return;
+          }
           const { error } = await sb.from("profiles").insert(row);
           if (error) setNotice(error.message, "error");
           else {
@@ -734,7 +904,7 @@
           go("/choose-role");
           return;
         }
-        if (me.role !== "captain") {
+        if (!isHirer(me)) {
           go("/edit");
           return;
         }
@@ -743,12 +913,14 @@
         document.getElementById("captain-form").onsubmit = async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
+          const patch = {
+            full_name: fd.get("full_name"),
+            position: fd.get("position") || null,
+          };
+          if (me.role === "agent") patch.agency_name = fd.get("agency_name") || null;
           const { error } = await sb
             .from("profiles")
-            .update({
-              full_name: fd.get("full_name"),
-              position: fd.get("position") || null,
-            })
+            .update(patch)
             .eq("id", me.id);
           if (error) setNotice(error.message, "error");
           else {
@@ -771,7 +943,7 @@
           return;
         }
         if (path === "/edit") {
-          if (me.role === "captain") {
+          if (isHirer(me)) {
             go("/captain");
             return;
           }
@@ -784,18 +956,22 @@
           focusField();
           return;
         }
-        if (me.role === "captain") {
-          const { data, error } = await sb
-            .from("job_posts")
-            .select("*")
-            .eq("captain_id", me.id)
-            .order("created_at", { ascending: false });
+        if (isHirer(me)) {
+          const [{ data, error }, requestRes] = await Promise.all([
+            sb.from("job_posts").select("*").eq("captain_id", me.id).order("created_at", { ascending: false }),
+            sb.from("bookings").select("*").eq("requester_profile_id", me.id).order("created_at", { ascending: false }),
+          ]);
           if (error) throw error;
-          app.replaceChildren($(`${captainDashboard(me, data || [])}`));
+          if (requestRes.error) throw requestRes.error;
+          app.replaceChildren($(`${captainDashboard(me, data || [], requestRes.data || [])}`));
+          bindBookingActions();
           return;
         }
-        app.replaceChildren($(`${profileView(me, true)}`));
+        const ctx = await loadCrewCalendar(me.id, true);
+        app.replaceChildren($(`${profileView(me, true, ctx)}`));
         bindCv(me);
+        bindCalendar(me, ctx, "edit");
+        focusField();
         return;
       }
 
@@ -812,8 +988,11 @@
           return;
         }
         const isMine = me && me.id === data.id;
-        app.replaceChildren($(`${profileView(data, isMine)}`));
+        const ctx = data.role === "crew" ? await loadCrewCalendar(data.id, isMine) : { days: [], blocks: [], requests: [] };
+        app.replaceChildren($(`${profileView(data, isMine, ctx)}`));
         bindCv(data);
+        if (data.role === "crew") bindCalendar(data, ctx, isMine ? "edit" : isHirer(me) ? "request" : "read");
+        focusField();
         return;
       }
 
@@ -831,13 +1010,24 @@
             .eq("role", "crew")
             .order("full_name");
           if (error) throw error;
+          const dayRes = await sb.from("crew_availability").select("profile_id, day").gte("day", availability.todayISO(new Date()));
+          if (dayRes.error) throw dayRes.error;
+          const byProfile = {};
+          (dayRes.data || []).forEach((row) => {
+            byProfile[row.profile_id] = byProfile[row.profile_id] || [];
+            byProfile[row.profile_id].push(row.day);
+          });
           rows = (data || []).filter((p) => {
+            p.open_days = byProfile[p.id] || [];
             const roleQ = filters.role.trim().toLowerCase();
             const roleOk =
               !roleQ ||
               (p.position || "").toLowerCase().includes(roleQ) ||
               (p.roles_list || []).some((r) => String(r).toLowerCase().includes(roleQ));
-            return roleOk && overlap(p.availability_windows, filters.start, filters.end);
+            const daysOk =
+              (!filters.start && !filters.end) ||
+              p.open_days.some((day) => (!filters.start || day >= filters.start) && (!filters.end || day <= filters.end));
+            return roleOk && daysOk;
           });
         }
         app.replaceChildren($(`${crewListView(rows, filters)}`));
@@ -896,7 +1086,7 @@
           if (error) throw error;
           jobs = data || [];
         }
-        app.replaceChildren($(`${jobsView(jobs, me?.role === "captain")}`));
+        app.replaceChildren($(`${jobsView(jobs, isHirer(me))}`));
         focusField();
         const form = app.querySelector("#job-form");
         if (form) {
@@ -918,6 +1108,155 @@
     } catch (err) {
       app.replaceChildren($(`<div class="notice error">${esc(err.message || err)}</div>`));
     }
+  }
+
+  async function loadCrewCalendar(profileId, includeRequests) {
+    const [dayRes, blockRes, requestRes] = await Promise.all([
+      sb.from("crew_availability").select("day").eq("profile_id", profileId),
+      sb.from("booking_blocks").select("start_date, end_date").eq("crew_profile_id", profileId),
+      includeRequests
+        ? sb.from("bookings").select("*").eq("crew_profile_id", profileId).order("created_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (dayRes.error) throw dayRes.error;
+    if (blockRes.error) throw blockRes.error;
+    if (requestRes.error) throw requestRes.error;
+    return {
+      days: (dayRes.data || []).map((row) => row.day),
+      blocks: blockRes.data || [],
+      requests: requestRes.data || [],
+    };
+  }
+
+  function bindBookingActions() {
+    app.querySelectorAll("[data-booking]").forEach((button) => {
+      button.onclick = async () => {
+        const { error } = await sb.from("bookings").update({ status: button.dataset.status }).eq("id", button.dataset.booking);
+        if (error) setNotice(error.message, "error");
+        else {
+          notice = { msg: button.dataset.status === "accepted" ? "Request accepted. Those days are now booked." : "Request declined.", kind: "ok" };
+          render();
+        }
+      };
+    });
+  }
+
+  function bindCalendar(profile, ctx, mode) {
+    const prev = app.querySelector(".cal-prev");
+    const next = app.querySelector(".cal-next");
+    if (prev) {
+      prev.onclick = () => {
+        const shifted = availability.shiftMonth(cal.year, cal.month, -1);
+        cal.year = shifted.year;
+        cal.month = shifted.month;
+        render();
+      };
+    }
+    if (next) {
+      next.onclick = () => {
+        const shifted = availability.shiftMonth(cal.year, cal.month, 1);
+        cal.year = shifted.year;
+        cal.month = shifted.month;
+        render();
+      };
+    }
+    app.querySelectorAll(".day[data-day]:not(:disabled)").forEach((button) => {
+      button.onpointerdown = (event) => {
+        const day = button.dataset.day;
+        if (!cal.anchor || (cal.focus && cal.focus !== cal.anchor)) {
+          cal.anchor = day;
+          cal.focus = day;
+          cal.dragging = true;
+        } else {
+          cal.focus = day;
+          cal.dragging = false;
+        }
+        if (button.setPointerCapture) {
+          try { button.setPointerCapture(event.pointerId); } catch (err) { /* already released */ }
+        }
+        render();
+      };
+      button.onpointerenter = () => {
+        if (!cal.dragging || !cal.anchor) return;
+        cal.focus = button.dataset.day;
+        render();
+      };
+    });
+    const mark = document.getElementById("mark-days");
+    const clear = document.getElementById("clear-days");
+    if (mark && cal.anchor) {
+      mark.onclick = () => {
+        cal.draft = availability.applyRange(cal.draft || [], cal.anchor, cal.focus || cal.anchor, "add");
+        cal.anchor = null;
+        cal.focus = null;
+        render();
+      };
+    }
+    if (clear && cal.anchor) {
+      clear.onclick = () => {
+        cal.draft = availability.applyRange(cal.draft || [], cal.anchor, cal.focus || cal.anchor, "remove");
+        cal.anchor = null;
+        cal.focus = null;
+        render();
+      };
+    }
+    const save = document.getElementById("save-days");
+    if (save) {
+      save.onclick = async () => {
+        const today = availability.todayISO(new Date());
+        const future = (cal.draft || []).filter((day) => day >= today);
+        const removed = await sb.from("crew_availability").delete().eq("profile_id", profile.id).gte("day", today);
+        if (removed.error) {
+          setNotice(removed.error.message, "error");
+          return;
+        }
+        if (future.length) {
+          const inserted = await sb.from("crew_availability").insert(future.map((day) => ({ profile_id: profile.id, day })));
+          if (inserted.error) {
+            setNotice(inserted.error.message, "error");
+            return;
+          }
+        }
+        cal.draft = null;
+        cal.profileId = null;
+        notice = { msg: future.length ? "Those days are now open for booking." : "You have no open days. Captains cannot book you.", kind: "ok" };
+        render();
+      };
+    }
+    const form = document.getElementById("booking-form");
+    if (form && mode === "request") {
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        const verdict = availability.rangeIsBookable(cal.anchor, cal.focus || cal.anchor, ctx.days || [], ctx.blocks || [], availability.todayISO(new Date()));
+        if (!verdict.ok) {
+          setNotice(verdict.reason, "error");
+          return;
+        }
+        const note = form.note.value.trim();
+        if (availability.containsPhone(note) || availability.containsPhone(form.yacht_name.value) || availability.containsPhone(form.position.value)) {
+          setNotice("Contact is by email only. Take the phone number out of the request.", "error");
+          return;
+        }
+        const { error } = await sb.from("bookings").insert({
+          crew_profile_id: profile.id,
+          requester_profile_id: me.id,
+          start_date: verdict.days[0],
+          end_date: verdict.days[verdict.days.length - 1],
+          yacht_name: form.yacht_name.value.trim(),
+          position: form.position.value.trim(),
+          note: note || null,
+          status: "pending",
+        });
+        if (error) setNotice(error.message, "error");
+        else {
+          cal.anchor = null;
+          cal.focus = null;
+          notice = { msg: "Request sent. It stays on this page until the crew member accepts or declines. No email is sent.", kind: "ok" };
+          go("/profile");
+        }
+      };
+    }
+    if (mode === "edit") bindBookingActions();
   }
 
   function bindCv(p) {

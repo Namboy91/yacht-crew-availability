@@ -15,6 +15,12 @@ In the Supabase dashboard: **Authentication → URL Configuration**
 - Site URL: `https://namboy91.github.io/yacht-crew-availability/`
 - Redirect URLs: `https://namboy91.github.io/yacht-crew-availability/` and `https://namboy91.github.io/yacht-crew-availability/**`
 
+## Availability and bookings
+
+Crew are not available until they pick days on the calendar. Captains and crew agents can request only those days. The crew member accepts or declines in the app. Accepted days are booked and cannot be requested again. Nothing is emailed or texted.
+
+The tables, the `agent` role, and the row level security are in `supabase/migrations`. They have been applied to the Supabase project. Contact stays email only.
+
 ## Profile check
 
 Signed-in crew see a checklist on My profile. Captains see one for their account and for each job post. Availability whose end date is in the past counts as missing. The site owner also has a Crew check page that scores crew profiles the sign-in can already read. The rules live in `completeness.js`.

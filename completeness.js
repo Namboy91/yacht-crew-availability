@@ -165,50 +165,31 @@
     );
   }
 
-  function assessAvailability(windows, today) {
-    const dated = [];
-    list(windows).forEach((w) => {
-      if (!w || typeof w !== "object") return;
-      const start = parseCalendarDate(w.start);
-      const end = parseCalendarDate(w.end);
-      if (!start && !end) return;
-      dated.push({ start, end });
-    });
-    const href = "#/edit?focus=availability";
-    if (!dated.length) {
-      return item({
-        id: "availability",
-        label: "Availability dates",
-        status: "missing",
-        weight: 3,
-        detail: "Add a current window, such as two-week relief or a shipyard period.",
-        href,
-      });
-    }
-    const open = dated.filter((w) => !w.end || w.end >= today);
+  function assessAvailability(days, today) {
+    const href = "#/profile?focus=calendar";
+    const parsed = list(days)
+      .map((day) => parseCalendarDate(day))
+      .filter(Boolean);
+    const open = parsed.filter((day) => day >= today);
     if (!open.length) {
-      const latest = dated
-        .map((w) => w.end)
-        .filter(Boolean)
-        .sort()
-        .pop();
+      const latest = parsed.filter((day) => day < today).sort().pop();
       return item({
         id: "availability",
-        label: "Availability dates",
-        status: "stale",
+        label: "Available days",
+        status: latest ? "stale" : "missing",
         weight: 3,
         detail: latest
-          ? `Your last window ended on ${latest}. Captains search by dates, so add one that is still open.`
-          : "Those dates are in the past. Add a window that is still open.",
+          ? `Your last open day was ${latest}. You are not available until you pick new days.`
+          : "You are not available until you pick days on the calendar.",
         href,
       });
     }
     return item({
       id: "availability",
-      label: "Availability dates",
+      label: "Available days",
       status: "ok",
       weight: 3,
-      detail: open.length === 1 ? "1 open window." : `${open.length} open windows.`,
+      detail: open.length === 1 ? "1 day open." : `${open.length} days open.`,
       href,
     });
   }
@@ -292,7 +273,11 @@
     const today = (options && options.today) || todayISO(new Date());
     const items = [];
 
-    items.push(assessAvailability(p.availability_windows, today));
+    const daysForProfile =
+      options && options.daysById
+        ? options.daysById[p.id] || []
+        : options && options.availableDays;
+    items.push(assessAvailability(daysForProfile, today));
 
     const position = filled(p.position);
     const roles = textList(p.roles_list);
@@ -431,6 +416,37 @@
     return summarise("captain", items);
   }
 
+  function assessAgent(profile) {
+    const p = profile || {};
+    const agency = filled(p.agency_name);
+    const items = [
+      item({
+        id: "full_name",
+        label: "Full name",
+        status: filled(p.full_name) ? "ok" : "missing",
+        detail: filled(p.full_name) ? String(p.full_name).trim() : "Add the name crew should see.",
+        href: "#/captain?focus=full_name",
+      }),
+      item({
+        id: "agency",
+        label: "Agency name",
+        status: agency ? "ok" : "missing",
+        detail: agency ? String(p.agency_name).trim() : "Add the agency you recruit for.",
+        href: "#/captain?focus=agency",
+      }),
+      item({
+        id: "email",
+        label: "Contact email",
+        status: hasEmail(p.email) ? "ok" : "missing",
+        detail: hasEmail(p.email)
+          ? "Crew can reach the agency by email."
+          : "Your sign-in email should be on the profile. Phone and WhatsApp are not used.",
+        href: "#/captain?focus=email",
+      }),
+    ];
+    return summarise("agent", items);
+  }
+
   function jobFocus(id, field) {
     if (!id) return "#/jobs?focus=" + field;
     return `#/jobs/${encodeURIComponent(id)}/edit?focus=${field}`;
@@ -501,24 +517,34 @@
     });
   }
 
+  function rosterRow(profile, report) {
+    const role = profile.role || "crew";
+    return {
+      id: profile.id,
+      role,
+      full_name: filled(profile.full_name) ? String(profile.full_name).trim() : "Unnamed",
+      position: role === "agent"
+        ? (filled(profile.agency_name) ? String(profile.agency_name).trim() : "")
+        : (filled(profile.position) ? String(profile.position).trim() : ""),
+      email: filled(profile.email) ? String(profile.email).trim() : "",
+      percent: report.percent,
+      missingCount: report.missingCount,
+      weakCount: report.weakCount,
+      gaps: report.items.filter((it) => it.status !== "ok").map((it) => it.label),
+    };
+  }
+
   function assessCrewRoster(profiles, options) {
     return list(profiles)
       .filter((p) => p && (p.role || "crew") === "crew")
-      .map((p) => {
-        const report = assessCrew(p, options);
-        return {
-          id: p.id,
-          full_name: filled(p.full_name) ? String(p.full_name).trim() : "Unnamed crew",
-          position: filled(p.position) ? String(p.position).trim() : "",
-          email: filled(p.email) ? String(p.email).trim() : "",
-          percent: report.percent,
-          missingCount: report.missingCount,
-          weakCount: report.weakCount,
-          gaps: report.items
-            .filter((it) => it.status !== "ok")
-            .map((it) => it.label),
-        };
-      })
+      .map((p) => rosterRow(p, assessCrew(p, options)))
+      .sort((a, b) => a.percent - b.percent || a.full_name.localeCompare(b.full_name));
+  }
+
+  function assessDirectory(profiles, options) {
+    return list(profiles)
+      .filter((p) => p && (p.role === "crew" || p.role === "agent"))
+      .map((p) => rosterRow(p, p.role === "agent" ? assessAgent(p) : assessCrew(p, options)))
       .sort((a, b) => a.percent - b.percent || a.full_name.localeCompare(b.full_name));
   }
 
@@ -538,8 +564,10 @@
     parseCalendarDate,
     assessCrew,
     assessCaptainProfile,
+    assessAgent,
     assessJob,
     assessCrewRoster,
+    assessDirectory,
     leadGap,
   };
 });
