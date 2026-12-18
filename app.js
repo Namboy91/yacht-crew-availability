@@ -170,11 +170,13 @@
   }
 
   function home() {
-    /* Hero photograph by redcharlie, Unsplash License:
-       https://unsplash.com/photos/white-and-black-ship-on-sea-under-blue-sky-during-daytime-h2_OMqGcAHU */
+    const hero = ui.photo("homeHero");
+    const pipes = ui.photo("homePipes");
+    const brass = ui.photo("homeBrass");
+    const board = ui.photo("homeBoard");
     return `
       <section class="hero">
-        <img class="photo" src="assets/hero.jpg" alt="Superyacht deck on deep water, with the Cannes coast on the horizon">
+        <img class="photo" src="${esc(hero.file)}" alt="${esc(hero.alt)}">
         <div class="copy">
           <p class="eyebrow">Relief · Rotation · Shipyard</p>
           <h1>Crew, on the days they can join</h1>
@@ -207,14 +209,14 @@
         <p>Engineering crew keep the plant gleaming through shipyard periods and short reliefs. The days they can join are the days you can book.</p>
         <div class="engine-strip">
           <figure class="engine-lead">
-            <img src="assets/engine-pipes.jpg" alt="Painted pipework, gauges, and polished machinery in a warm engine space">
+            <img src="${esc(pipes.file)}" alt="${esc(pipes.alt)}">
           </figure>
           <div class="engine-row">
             <figure>
-              <img src="assets/engine-brass.jpg" alt="A polished engine with brass and copper pipework">
+              <img src="${esc(brass.file)}" alt="${esc(brass.alt)}">
             </figure>
             <figure>
-              <img src="assets/engine-board.jpg" alt="A clean switchboard with gauges and control buttons">
+              <img src="${esc(board.file)}" alt="${esc(board.alt)}">
             </figure>
           </div>
         </div>
@@ -223,7 +225,7 @@
 
   function signInView() {
     return `
-      ${ui.pageBanner(esc, "Account", "Sign in")}
+      ${ui.pageBanner(esc, "Account", "Sign in", "signIn")}
       ${banner()}
       <div class="card panel">
         <p class="muted">We will email you a one-time magic link. Use the same email as your profile so the two can be linked.</p>
@@ -240,7 +242,7 @@
   function chooseRoleView() {
     const email = session?.user?.email || "";
     return `
-      ${ui.pageBanner(esc, "Account", "Choose your role")}
+      ${ui.pageBanner(esc, "Account", "Choose your role", "role")}
       ${banner()}
       <div class="card panel">
         <p class="muted">Signed in as ${esc(email)}. Crew publish availability. Captains and crew agents find them and book open days.</p>
@@ -471,7 +473,7 @@
         : "";
     const chips = [...(p.roles_list || []), ...(p.areas || [])].map((x) => `<span class="chip">${esc(x)}</span>`).join("");
     return `
-      ${ui.pageBanner(esc, p.role === "crew" ? "Crew" : "Profile", p.full_name || "Profile", p.role === "crew" ? "assets/engine-ship.jpg" : "assets/engine-brass.jpg")}
+      ${ui.pageBanner(esc, p.role === "crew" ? "Crew" : "Profile", p.full_name || "Profile", p.role === "crew" ? "crewProfile" : "captainProfile")}
       ${banner()}
       ${check}
       ${calendar}
@@ -559,7 +561,7 @@
   }
 
   function editView(p) {
-    const bannerHtml = ui.pageBanner(esc, "Crew", "Edit profile", "assets/engine-ship.jpg");
+    const bannerHtml = ui.pageBanner(esc, "Crew", "Edit profile", "profileEdit");
     const windows = p.availability_windows?.length
       ? p.availability_windows
       : [{ start: "", end: "", kind: "", notes: "" }];
@@ -641,7 +643,7 @@
   function captainEditView(p) {
     const agent = p.role === "agent";
     return `
-      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", "Your details", "assets/engine-brass.jpg")}
+      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", "Your details", "account")}
       ${banner()}
       <div class="card">
         <form id="captain-form">
@@ -688,7 +690,7 @@
           .join("")
       : ui.emptyState(esc, "No job posts yet", "Post the role, the dates, and where crew should join.", "#/jobs", "Post a job");
     return `
-      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", agent ? p.agency_name || "Your dashboard" : "Your dashboard", "assets/engine-board.jpg")}
+      ${ui.pageBanner(esc, agent ? "Crew agent" : "Captain", agent ? p.agency_name || "Your dashboard" : "Your dashboard", "dashboard")}
       ${banner()}
       <p class="muted">Signed in as ${esc(p.email || "")}. Crew reach you by email only. Nothing is sent by phone.</p>
       ${checklistSection(profileReport, "Your profile", agent ? "Crew see your agency name and email." : "Name, position, and email are what crew see on your account.")}
@@ -706,7 +708,7 @@
   function jobEditView(job) {
     const report = completeness.assessJob(job);
     return `
-      ${ui.pageBanner(esc, "Jobs", report.title || "Edit job", "assets/engine-board.jpg")}
+      ${ui.pageBanner(esc, "Jobs", report.title || "Edit job", "jobEdit")}
       ${banner()}
       ${checklistSection(report, report.title || "This job", "Save the form below to clear the lines that are still open.")}
       <div class="card">
@@ -722,7 +724,7 @@
 
   async function overviewHtml() {
     if (!isOwner()) {
-      return `${ui.pageBanner(esc, "Owner", "Crew check", "assets/engine-pipes.jpg")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
+      return `${ui.pageBanner(esc, "Owner", "Crew check", "owner")}${banner()}<div class="card"><p>This summary is only available to the site owner.</p></div>`;
     }
     const [{ data, error }, daysRes, blocksRes, bookingsRes] = await Promise.all([
       sb.from("profiles").select("*").order("full_name"),
@@ -756,7 +758,7 @@
           })
           .join("")
       : "<p>No crew profiles yet.</p>";
-    return `${ui.pageBanner(esc, "Owner", "Crew check", "assets/engine-pipes.jpg")}
+    return `${ui.pageBanner(esc, "Owner", "Crew check", "owner")}
       ${banner()}
       <div class="card">
         <p class="muted">Incomplete profiles come first. This page reads crew profiles any signed-in person can see, plus crew agents, which only your sign-in can read. Captain accounts stay private. Nothing extra is stored, and nothing is emailed.</p>
@@ -786,7 +788,7 @@
           .join("")
       : ui.emptyState(esc, "No crew match", "Try another role, or a wider set of dates.", "#/crew", "Clear the search");
     return `
-      ${ui.pageBanner(esc, "Find crew", "Crew", "assets/engine-ship.jpg")}
+      ${ui.pageBanner(esc, "Find crew", "Crew", "crewList")}
       ${banner()}
       ${session ? "" : `<div class="notice">Sign in to browse crew profiles.</div>`}
       <form id="search-form" class="card">
@@ -836,7 +838,7 @@
           .join("")
       : ui.emptyState(esc, "No job posts yet", "Captains and crew agents can publish a role, dates, and a place to join.", "#/jobs", "Post a job");
     return `
-      ${ui.pageBanner(esc, "Work", "Job posts", "assets/engine-board.jpg")}
+      ${ui.pageBanner(esc, "Work", "Job posts", "jobs")}
       ${banner()}
       <div class="card">${list}</div>
       ${
@@ -1370,7 +1372,26 @@
     };
   }
 
+  function fillPhotoCredits() {
+    const node = document.getElementById("photo-credits");
+    const photos = window.YCA_CONFIG && window.YCA_CONFIG.photos;
+    if (!node || !photos) return;
+    const seen = new Set();
+    const items = [];
+    Object.keys(photos).forEach((key) => {
+      const photo = photos[key];
+      if (!photo || seen.has(photo.file)) return;
+      seen.add(photo.file);
+      items.push(photo);
+    });
+    const link = (photo) => `<a href="${esc(photo.url)}">${esc(photo.by)}</a>`;
+    const unsplash = items.filter((photo) => photo.license.indexOf("Unsplash") >= 0);
+    const pexels = items.filter((photo) => photo.license.indexOf("Pexels") >= 0);
+    node.innerHTML = `Photographs, free to use. <a href="https://unsplash.com/license">Unsplash License</a>: ${unsplash.map(link).join(", ")}. <a href="https://www.pexels.com/license/">Pexels License</a>: ${pexels.map(link).join(", ")}.`;
+  }
+
   async function boot() {
+    fillPhotoCredits();
     const { data } = await sb.auth.getSession();
     session = data.session;
     if (session) {

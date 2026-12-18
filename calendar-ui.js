@@ -43,11 +43,15 @@
     return icon(map[id] || "badge");
   }
 
-  function pageBanner(esc, kicker, title, image) {
-    const src = image || "assets/hero.jpg";
-    const tune = src.indexOf("engine-ship") >= 0 ? " banner-ship" : src.indexOf("engine-") >= 0 ? " banner-engine" : "";
-    return `<section class="page-banner${tune}">
-      <img src="${esc(src)}" alt="">
+  function photo(key) {
+    const photos = (typeof window !== "undefined" && window.YCA_CONFIG && window.YCA_CONFIG.photos) || {};
+    return photos[key] || photos.homeHero || { file: "assets/hero.jpg", alt: "" };
+  }
+
+  function pageBanner(esc, kicker, title, key) {
+    const shot = photo(key);
+    return `<section class="page-banner" data-photo="${esc(key || "homeHero")}">
+      <img src="${esc(shot.file)}" alt="">
       <div class="page-banner-copy">
         <p class="eyebrow">${esc(kicker)}</p>
         <h1>${esc(title)}</h1>
@@ -101,5 +105,5 @@
     </div>`;
   }
 
-  return { icon, itemIcon, pageBanner, badge, emptyState, calendarHtml };
+  return { icon, itemIcon, photo, pageBanner, badge, emptyState, calendarHtml };
 });

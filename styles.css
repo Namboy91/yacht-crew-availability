@@ -458,7 +458,7 @@ footer p { margin: 0 0 8px; }
   margin-left: calc(50% - 50vw);
   margin-top: calc(var(--page-pad) * -1);
   margin-bottom: 22px;
-  min-height: 156px;
+  min-height: 220px;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -544,8 +544,10 @@ footer p { margin: 0 0 8px; }
 .engine-lead img { height: 220px; object-position: center; }
 .engine-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .engine-row img { height: 132px; }
-.banner-engine img { object-position: center; }
-.banner-ship img { object-position: 28% 22%; }
+.page-banner[data-photo="crewProfile"] img,
+.page-banner[data-photo="crewList"] img,
+.page-banner[data-photo="captainProfile"] img { object-position: center 32%; }
+.page-banner[data-photo="owner"] img { object-position: center 78%; }
 @media (min-width: 801px) {
   .engine-strip { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: stretch; }
   .engine-lead img { height: 100%; min-height: 360px; }
